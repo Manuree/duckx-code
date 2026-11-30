@@ -2046,17 +2046,34 @@ mod tests {
         assert!(!app.explorer.filter_editing);
         assert_eq!(app.buffer().rope().to_string(), "buf\n");
 
+        // A no-SHIFT `:` opens the Command Bar in nav, as in the editor.
+        press(&mut app, KeyCode::Char(':'), KeyModifiers::NONE);
+        assert!(app.command_bar.is_some());
+        assert_eq!(app.focus(), Focus::CommandBar);
+        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(app.command_bar.is_none());
+        assert_eq!(app.focus(), Focus::Sidebar);
+
         // `s` enters FILE mode; Space marks as before.
         keys(&mut app, "s");
         assert!(app.explorer.selecting);
         press(&mut app, KeyCode::Char(' '), KeyModifiers::NONE);
         assert!(app.explorer.is_marked(std::path::Path::new("a.rs")));
-        // `f` starts the filter; then letters type into it.
+        // `:` still opens the bar in FILE mode (Shift+; form too).
+        press(&mut app, KeyCode::Char(';'), KeyModifiers::SHIFT);
+        assert!(app.command_bar.is_some());
+        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(app.command_bar.is_none());
+        assert!(app.explorer.selecting);
+        // `f` starts the filter; then letters type into it, including `:`.
         keys(&mut app, "f");
         assert!(app.explorer.filter_editing);
         assert!(app.explorer.filter.is_empty());
         keys(&mut app, "sr");
         assert_eq!(app.explorer.filter, "sr");
+        press(&mut app, KeyCode::Char(':'), KeyModifiers::NONE);
+        assert_eq!(app.explorer.filter, "sr:");
+        assert!(app.command_bar.is_none());
         press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
         assert!(app.explorer.filter.is_empty());
         assert!(!app.explorer.filter_editing);
@@ -2077,5 +2094,9 @@ mod tests {
         assert!(!app.explorer.selecting);
         assert_eq!(app.explorer.filter, "s");
         assert_eq!(app.explorer_keys(), crate::input::ExplorerKeys::Immediate);
+        // Mnemonic `:` still types into the filter.
+        press(&mut app, KeyCode::Char(':'), KeyModifiers::NONE);
+        assert_eq!(app.explorer.filter, "s:");
+        assert!(app.command_bar.is_none());
     }
 }
