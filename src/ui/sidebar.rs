@@ -20,7 +20,13 @@ pub fn tree_area(area: Rect) -> Rect {
     Rect::new(area.x, area.y + top, area.width, area.height - top)
 }
 
-pub fn render(frame: &mut Frame, explorer: &Explorer, area: Rect, theme: &UiStyles) {
+pub fn render(
+    frame: &mut Frame,
+    explorer: &Explorer,
+    area: Rect,
+    theme: &UiStyles,
+    filter_cursor: bool,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -30,7 +36,7 @@ pub fn render(frame: &mut Frame, explorer: &Explorer, area: Rect, theme: &UiStyl
         height: FILTER_HEIGHT.min(area.height),
         ..area
     };
-    render_filter(frame, explorer, filter_area, theme);
+    render_filter(frame, explorer, filter_area, theme, filter_cursor);
 
     if area.height > FILTER_HEIGHT {
         let root = Line::from(vec![
@@ -48,7 +54,13 @@ pub fn render(frame: &mut Frame, explorer: &Explorer, area: Rect, theme: &UiStyl
     render_tree(frame, explorer, tree_area(area), theme);
 }
 
-fn render_filter(frame: &mut Frame, explorer: &Explorer, area: Rect, theme: &UiStyles) {
+fn render_filter(
+    frame: &mut Frame,
+    explorer: &Explorer,
+    area: Rect,
+    theme: &UiStyles,
+    filter_cursor: bool,
+) {
     let border = if explorer.focused {
         theme.sidebar_border_focused
     } else {
@@ -78,7 +90,7 @@ fn render_filter(frame: &mut Frame, explorer: &Explorer, area: Rect, theme: &UiS
     ]);
     frame.render_widget(Paragraph::new(input), inner);
 
-    if explorer.focused && explorer.file_query.is_none() {
+    if filter_cursor {
         let col = cursor as u16;
         super::cursor::place(inner.x + col.min(inner.width.saturating_sub(1)), inner.y);
     }

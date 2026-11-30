@@ -282,6 +282,7 @@ print(\"เสร็จแล้ว\")\n";
                 false,
                 false,
                 agent,
+                crate::input::ExplorerKeys::Immediate,
             );
             if let Some(action) = action {
                 done.push(action.clone());

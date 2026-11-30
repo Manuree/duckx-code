@@ -112,6 +112,8 @@ pub enum CommandId {
     NewFolder,
     /// Enter FILE mode in the explorer.
     Select,
+    /// Start typing a name filter in the explorer. In Vim Key style this is `f`.
+    Filter,
     /// Move explorer entries into a directory.
     Move,
     /// Delete explorer entries.
@@ -1187,6 +1189,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         explorer: true,
     },
     CommandSpec {
+        id: CommandId::Filter,
+        name: "filter",
+        description: "Type to filter the explorer by file or folder name",
+        shortcut: "",
+        arg: None,
+        editor: false,
+        explorer: true,
+    },
+    CommandSpec {
         id: CommandId::Move,
         name: "move",
         description: "Move focused or marked files into a folder",
@@ -1318,6 +1329,7 @@ fn importance(id: CommandId) -> u16 {
         CommandId::Preview => 257,
         CommandId::Reveal => 259,
         CommandId::Select => 220,
+        CommandId::Filter => 225,
         CommandId::Move => 230,
         CommandId::Delete => 240,
         CommandId::Rename => 250,
@@ -1928,6 +1940,7 @@ mod tests {
                 "find",
                 "replace",
                 "select",
+                "filter",
                 "rename",
                 "new-file",
                 "new-folder",
@@ -1961,6 +1974,7 @@ mod tests {
                 "find",
                 "replace",
                 "select",
+                "filter",
                 "move",
                 "rename",
                 "new-file",

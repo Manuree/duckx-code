@@ -345,7 +345,7 @@ Settings → Editor → **Modeless** is On by default, and then nothing in this 
 
 **Start mode** (Settings → Editor) picks the mode when Modeless turns off and when duckx-code starts: Normal (the default) or Insert. There is one mode for the whole app; switching windows or tabs keeps it, except that Visual becomes Normal when another window gets the focus.
 
-**Key style** (Settings → Editor, or `key-style`) picks the keys of Normal and Visual: **Vim** (the default; the tables below) or **Mnemonic** (see [Mnemonic keys](#mnemonic-keys)). Insert is the same in both.
+**Key style** (Settings → Editor, or `key-style`) picks the keys of Normal and Visual: **Vim** (the default; the tables below) or **Mnemonic** (see [Mnemonic keys](#mnemonic-keys)). Insert is the same in both. In the explorer, Vim style also uses `s` to enter FILE mode and `f` to start the name filter (see [Explorer Sidebar](#8-explorer-sidebar)); Mnemonic is unchanged, and letters still filter immediately.
 
 Every key below either does the same as a key duckx-code already has (shown in brackets) or runs a Command Bar command, so there is nothing new to learn behind it. `Ctrl`, `Alt`, and F-key shortcuts, the arrows, `Home`, `End`, `PgUp`, `PgDn`, and the mouse work in every mode exactly as in Modeless. Mode keys cannot be rebound yet; the shortcuts in Settings → Keybindings still can.
 
@@ -539,7 +539,7 @@ The mode commands are listed in the Command Bar only while Modeless is Off. Ever
 
 * **Where it sits:** the bar is the status line. The badge reads `COMMAND` and you type after `❯`. The file name is hidden until the bar closes.
 * **Hints:** matching commands sit in a rounded `Commands` list that floats over the bottom of the editor, just above the status line. The editor and previews keep their full height under it. The list is one command per row, in list order. `Up` moves the highlight to the row above and `Down` to the row below. The highlighted row is a full-width bar marked `›`. `↑↓  tab  enter  esc` sits in the list's bottom border, and `n/len` in the top border when there are more matches than rows. The list disappears when the bar closes.
-* **Focus context:** the list is only the commands for the surface that was focused when the bar opened. From an editor, file commands (`select`, `move`, `delete`, `rename`) are absent. From the explorer, editing commands (`goto`, `save`, `undo`, …) are absent, and `move`, `delete`, and `rename` appear only in FILE mode. `file-picker`, `workspace`, `reveal`, `explorer`, `setting`, `about`, and `quit` are in both. Typing a command from the other surface reports where it applies and does not run it. Typing `move`, `delete`, or `rename` outside FILE mode reports that it applies in FILE mode.
+* **Focus context:** the list is only the commands for the surface that was focused when the bar opened. From an editor, file commands (`select`, `filter`, `move`, `delete`, `rename`) are absent. From the explorer, editing commands (`goto`, `save`, `undo`, …) are absent, and `move` and `delete` appear only in FILE mode. `rename`, `filter`, `new-file`, and `new-folder` never need FILE mode. `file-picker`, `workspace`, `reveal`, `explorer`, `setting`, `about`, and `quit` are in both. Typing a command from the other surface reports where it applies and does not run it. Typing `move` or `delete` outside FILE mode reports that it applies in FILE mode.
 * **Terminals that hide `Shift + Space`:** some terminals, including some integrated editor terminals, send `Shift + Space` as a plain space. If the bar doesn't open, use `F1`.
 * **Space inside the bar:** pressing `Shift + Space` while the bar is open types a normal space.
 
@@ -548,7 +548,7 @@ The mode commands are listed in the Command Bar only while Modeless is Off. Ever
 1. **The list is the focused surface.** Editor commands and explorer file commands are never mixed. A bare number goes to that line only while an editor is focused: typing `42` shows `goto 42` as the only hint, and `Enter` jumps there. `Tab` leaves the bar and opens the assistant. In the explorer, a number matches nothing.
 2. **Name prefix matches come next:** `un` → `undo` in the editor, `del` → `delete-line` in the editor and `delete` in the explorer while FILE mode is on.
 3. **Then word matches:** commands where a word in the name or description starts with the input, so `line` in the editor → `goto`, `copy`, `cut`, `comment`, `indent`, `outdent`, `move-line-up`, `move-line-down`, `delete-line`, `duplicate-line-up`, `duplicate-line-down`.
-4. **Each of those groups follows importance.** An empty list in the editor starts `file-picker`, `workspace`, `find`, `replace`, `goto`, `save`, `undo`, `redo`, then clipboard, language tools, `find-next`, `find-previous`, view toggles with `reveal` and `explorer`, selection (`select-all`, `deselect`, `select-bracket`, `select-inside`, `select-inside-quotes`, `select-inside-parens`, `select-inside-braces`, `select-inside-brackets`) and line moves, `select-inside-outer`, `select-inside-inner`, tabs, `pane`, layout, `setting`, `agent`, `clear`, `agent-taller`, `agent-shorter`, `about`, and `quit`. The explorer uses the same rank: `file-picker`, `workspace`, `find`, `replace`, `select`, then `move`, `delete`, and `rename` in FILE mode, then the copy commands, `find-next`, `find-previous`, `reveal`, `explorer`, `wider`, `narrower`, `hidden`, `pane`, `setting`, `agent-taller`, `agent-shorter`, `about`, and `quit`.
+4. **Each of those groups follows importance.** An empty list in the editor starts `file-picker`, `workspace`, `find`, `replace`, `goto`, `save`, `undo`, `redo`, then clipboard, language tools, `find-next`, `find-previous`, view toggles with `reveal` and `explorer`, selection (`select-all`, `deselect`, `select-bracket`, `select-inside`, `select-inside-quotes`, `select-inside-parens`, `select-inside-braces`, `select-inside-brackets`) and line moves, `select-inside-outer`, `select-inside-inner`, tabs, `pane`, layout, `setting`, `agent`, `clear`, `agent-taller`, `agent-shorter`, `about`, and `quit`. The explorer uses the same rank: `file-picker`, `workspace`, `find`, `replace`, `select`, `filter`, then `move` and `delete` in FILE mode, then `rename`, `new-file`, `new-folder`, the copy commands, `find-next`, `find-previous`, `reveal`, `explorer`, `wider`, `narrower`, `hidden`, `pane`, `setting`, `agent-taller`, `agent-shorter`, `about`, and `quit`.
 5. **The most recent command on this surface is always first** when it is one of the matches, and marked with ★. That holds for an empty input and for a typed filter, including when the recent command only matches a later word. Opening the bar and pressing `Enter` immediately repeats it. A command last run in the editor is not pinned while the explorer is focused, and the reverse.
 6. **A symbol name typed in full comes first, ahead of the recent one.** `""` and `''` put `select-inside-quotes` on top, and `()`, `{}` and `[]` do the same for `select-inside-parens`, `select-inside-braces` and `select-inside-brackets`; `Enter` runs it.
 
@@ -676,10 +676,11 @@ These are listed only while the explorer sidebar is focused. `explorer`, `settin
 
 | Command | Argument | Description | Shortcut |
 | :--- | :--- | :--- | :--- |
-| `select` | — | Enter FILE mode. The status badge reads `FILE`. `Space` marks or unmarks the focused file. Hold `Shift` and move to cover a range, then `Space` without `Shift` marks that range (or unmarks it when every row is already marked). `Shift + Space` opens the Command Bar. `Esc` returns to NORMAL and clears every mark. A green `●` is a mark; a green `○` is only the cover. | — |
+| `select` | — | Enter FILE mode. The status badge reads `FILE`. `Space` marks or unmarks the focused file. Hold `Shift` and move to cover a range, then `Space` without `Shift` marks that range (or unmarks it when every row is already marked). `Shift + Space` opens the Command Bar. `Esc` returns to NORMAL and clears every mark. A green `●` is a mark; a green `○` is only the cover. In Vim Key style, `s` in the explorer does the same. | — |
+| `filter` | — | Start typing a name filter in the explorer. In Vim Key style, letters do not filter until `f` (or this command) is pressed; then typing and `Backspace` work as usual, and `Esc` clears the filter and returns to navigation. In Mnemonic Key style, and while Modeless is on, letters still filter immediately. | — |
 | `move` | `<dir>` | FILE mode only. Move the marked files, or the focused file when nothing is marked, into a folder. The folder is inside the workspace (`src`, or the workspace root with `.`). Shows `Moved`. | — |
 | `delete` | — | FILE mode only. Delete those files. Asks with the shared `Yes` / `No` / `Cancel` dialog (`Left` / `Right` and `Enter`; `Y` and `N` are shortcuts). A folder deletes everything inside it. Refuses when an open editor still has unsaved changes for that path. An open editor keeps its text and is marked unsaved. | — |
-| `rename` | `<name>` | FILE mode only. Rename the focused file or folder. The name stays in the same folder and cannot contain `\` or `/`. An open editor follows the new path. | — |
+| `rename` | `<name>` | No FILE mode needed. Rename the focused file or folder. A plain name stays in the same folder; a path with `/` moves it (relative to its folder, or from the workspace root after a leading `/`), making missing folders like `new-file`. Bare `rename` + `Enter` fills the bar with `rename <current name>` to edit. Refuses an empty name, an existing target (a case-only change such as `a.md` → `A.md` is allowed), a path outside the workspace, and moving a folder into itself. Open tabs follow, including files inside a renamed folder, and unsaved edits stay unsaved. From an editor it renames that buffer's file. | — |
 | `wider` | — | Make the sidebar four columns wider, up to half the screen | `Alt + Right` |
 | `narrower` | — | Make the sidebar four columns narrower, down to 16 columns | `Alt + Left` |
 
@@ -757,7 +758,9 @@ A file or folder created, deleted, or renamed on disk shows up while the sidebar
 
 ### 8.3 Filtering
 
-Type any printable character to filter. The box has no title. A magnifying-glass icon sits at the left of the input. Every name containing the text (case-insensitive) is shown together with its parent folders, and the first match is selected. `Backspace` deletes the last filter character, and pasting adds to the filter. In FILE mode, `Space` marks files instead of typing a space into the filter.
+The box has no title. A magnifying-glass icon sits at the left of the input. Every name containing the text (case-insensitive) is shown together with its parent folders, and the first match is selected. `Backspace` deletes the last filter character, and pasting adds to the filter. In FILE mode, `Space` marks files instead of typing a space into the filter.
+
+With **Key style** Vim (and Modeless off), the explorer starts in a navigation state: letters do not type into the filter. `s` enters FILE mode (the same as `select`). `f` (or the `filter` command) starts the filter, and then typing works as usual. `Esc` clears the filter and returns to navigation; a further `Esc` returns focus to the editor when the filter is already empty. The status bar shows `[s]elect` `[f]ilter` while navigating (and `[f]ilter` in FILE mode). Arrows, `Enter`, `PgUp` / `PgDn`, `Home` / `End`, and `Space` in FILE or FILTER mode are unchanged. Other letters are ignored until `f`. With **Key style** Mnemonic, and while Modeless is on, any printable character still starts the filter, as before.
 
 The counter in the filter box shows `visible/visible` with no filter and `matches/total` while filtering.
 
@@ -765,16 +768,17 @@ In FILE mode, movement without `Shift` clears the cover. Marks last until you `S
 
 ### 8.4 Changing Files
 
-Open the Command Bar while the explorer is focused (`Shift + Space` works in FILE mode too). Outside FILE mode the hints are `file-picker`, `workspace`, `find`, `replace`, `select`, `reveal`, `explorer`, `setting`, `about`, and `quit`. Inside FILE mode they also include `move`, `delete`, and `rename`, after `select`. `replace` outside FILTER mode reports that it applies in FILTER mode.
+Open the Command Bar while the explorer is focused (`Shift + Space` works in FILE mode too when the terminal reports it; `F1` and `Ctrl + ;` always do). Outside FILE mode the hints are `file-picker`, `workspace`, `find`, `replace`, `select`, `filter`, `rename`, `new-file`, `new-folder`, `reveal`, `explorer`, `setting`, `about`, and `quit`. Inside FILE mode they also include `move` and `delete`, after `select`. `replace` outside FILTER mode reports that it applies in FILTER mode.
 
 | Command | Action |
 | :--- | :--- |
 | `find` | Search file contents. See [Search](#search) |
 | `replace` | In FILTER mode, replace the search text in the marked files, or in every match |
-| `select` | Enter FILE mode. `Space` marks the focused row or the `Shift` cover. `Esc` returns to NORMAL and clears every mark |
-| `move <dir>` | Move marked rows, or the focused row, into that folder |
-| `delete` | Ask, then delete marked rows, or the focused row |
-| `rename <name>` | Rename the focused row |
+| `select` | Enter FILE mode. `Space` marks the focused row or the `Shift` cover. `Esc` returns to NORMAL and clears every mark. In Vim Key style, `s` does the same |
+| `filter` | Start the name filter. In Vim Key style, `f` does the same; letters do not filter until then |
+| `move <dir>` | Move marked rows, or the focused row, into that folder (FILE mode) |
+| `delete` | Ask, then delete marked rows, or the focused row (FILE mode) |
+| `rename <name>` | Rename the focused row. No FILE mode needed |
 
 `move` and `rename` update any editor that has the file open. `delete` asks with `Yes` / `No` / `Cancel` before it removes anything. It does not discard unsaved editor text: it refuses while that text is unsaved, and after a delete the editor is marked unsaved so you can save the text back. Paths outside the workspace are refused. The tree refreshes when the change finishes.
 

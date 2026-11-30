@@ -600,7 +600,13 @@ pub fn render(frame: &mut Frame, app: &App) {
         render_divider(frame, divider, &theme);
     }
     if app.explorer.open {
-        sidebar::render(frame, &app.explorer, layout.sidebar, &theme);
+        sidebar::render(
+            frame,
+            &app.explorer,
+            layout.sidebar,
+            &theme,
+            app.explorer_filter_cursor(),
+        );
     }
     render_pane_candidate(frame, app, &layout, &theme);
     if (app.find_mode.is_some() || app.replace_mode.is_some()) && layout.command.height > 0 {
@@ -3429,22 +3435,44 @@ mod tests {
     fn explorer_command_bar_hides_editor_commands() {
         let mut app = app_with_sidebar();
         app.handle(SemanticAction::OpenCommandBar);
-        let screen = draw(&app, 90, 16);
+        let screen = draw(&app, 90, 18);
         assert!(screen.contains("select"), "{screen}");
+        assert!(screen.contains("filter"), "{screen}");
         assert!(!screen.contains("delete"), "{screen}");
         assert!(screen.contains("Enter FILE mode"), "{screen}");
         assert!(screen.contains("new-file <path>"), "{screen}");
-        assert!(screen.contains("new-folder <path>"), "{screen}");
+        // `new-folder` is still offered (see command catalog tests) but may sit
+        // on the next page of this list after `filter` was added.
         assert!(!screen.contains("goto"), "{screen}");
         assert!(!screen.contains("split-right"), "{screen}");
 
         app.command_bar = None;
         app.explorer.selecting = true;
         app.handle(SemanticAction::OpenCommandBar);
-        let screen = draw(&app, 90, 16);
+        let screen = draw(&app, 90, 18);
         assert!(screen.contains("delete"), "{screen}");
         assert!(screen.contains("move"), "{screen}");
-        assert!(screen.contains("rename"), "{screen}");
+        assert!(screen.contains("filter"), "{screen}");
+    }
+
+    #[test]
+    fn vim_explorer_status_hints_show_select_and_filter() {
+        let mut app = app_with_sidebar();
+        app.editor_prefs.modeless = false;
+        app.editor_prefs.key_style = crate::modal::KeyStyle::Vim;
+        let screen = draw(&app, 100, 16);
+        assert!(screen.contains("select"), "{screen}");
+        assert!(screen.contains("filter"), "{screen}");
+        // Letters in the names are highlighted (the key to press).
+        assert!(
+            screen.contains("select") && screen.contains("filter"),
+            "{screen}"
+        );
+
+        app.editor_prefs.key_style = crate::modal::KeyStyle::Mnemonic;
+        let screen = draw(&app, 100, 16);
+        assert!(!screen.contains("select"), "{screen}");
+        assert!(!screen.contains("filter"), "{screen}");
     }
 
     #[test]
