@@ -1003,6 +1003,7 @@ mod tests {
                 app.capturing(),
                 app.drafting(),
                 &mut crate::agent::PasteBurst::default(),
+                app.explorer_keys(),
             ),
         };
         match action {
@@ -2008,5 +2009,73 @@ mod tests {
         press(&mut app, KeyCode::Right, KeyModifiers::NONE);
         assert_eq!(app.buffer().selected_text(), body);
         assert!(app.inside_nest_active());
+    }
+
+    #[test]
+    fn vim_explorer_s_enters_file_mode_and_f_starts_the_filter() {
+        use std::path::PathBuf;
+
+        use crate::action::Focus;
+
+        let mut app = modal_app("buf\n");
+        assert_eq!(app.modal().unwrap().style, KeyStyle::Vim);
+        app.explorer = crate::explorer::Explorer::new(PathBuf::from("workspace"));
+        app.explorer.open = true;
+        app.explorer.focused = true;
+        app.explorer.set_entries(vec![
+            crate::explorer::FileEntry {
+                path: PathBuf::from("a.rs"),
+                name: "a.rs".into(),
+                is_dir: false,
+                depth: 1,
+            },
+            crate::explorer::FileEntry {
+                path: PathBuf::from("src"),
+                name: "src".into(),
+                is_dir: true,
+                depth: 1,
+            },
+        ]);
+        assert_eq!(app.focus(), Focus::Sidebar);
+        assert_eq!(app.explorer_keys(), crate::input::ExplorerKeys::VimNav);
+
+        // Letters do not start the filter.
+        keys(&mut app, "ja");
+        assert!(app.explorer.filter.is_empty(), "{:?}", app.explorer.filter);
+        assert!(!app.explorer.selecting);
+        assert!(!app.explorer.filter_editing);
+        assert_eq!(app.buffer().rope().to_string(), "buf\n");
+
+        // `s` enters FILE mode; Space marks as before.
+        keys(&mut app, "s");
+        assert!(app.explorer.selecting);
+        press(&mut app, KeyCode::Char(' '), KeyModifiers::NONE);
+        assert!(app.explorer.is_marked(std::path::Path::new("a.rs")));
+        // `f` starts the filter; then letters type into it.
+        keys(&mut app, "f");
+        assert!(app.explorer.filter_editing);
+        assert!(app.explorer.filter.is_empty());
+        keys(&mut app, "sr");
+        assert_eq!(app.explorer.filter, "sr");
+        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(app.explorer.filter.is_empty());
+        assert!(!app.explorer.filter_editing);
+        assert_eq!(app.focus(), Focus::Sidebar);
+
+        // Mnemonic still filters immediately.
+        let mut app = mnemonic_app("buf\n");
+        app.explorer = crate::explorer::Explorer::new(PathBuf::from("workspace"));
+        app.explorer.open = true;
+        app.explorer.focused = true;
+        app.explorer.set_entries(vec![crate::explorer::FileEntry {
+            path: PathBuf::from("a.rs"),
+            name: "a.rs".into(),
+            is_dir: false,
+            depth: 1,
+        }]);
+        keys(&mut app, "s");
+        assert!(!app.explorer.selecting);
+        assert_eq!(app.explorer.filter, "s");
+        assert_eq!(app.explorer_keys(), crate::input::ExplorerKeys::Immediate);
     }
 }

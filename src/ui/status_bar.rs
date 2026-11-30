@@ -109,6 +109,12 @@ fn left_line(app: &App, width: usize) -> (Vec<Span<'static>>, usize) {
             file_line(app, " FILE ", theme.status_select, theme.status_select_bg),
             0,
         )
+    } else if app.explorer.focused {
+        // The explorer has the keys: show NORMAL, not the editor's INSERT/VISUAL.
+        (
+            file_line(app, " NORMAL ", theme.status_a, theme.status_a_bg),
+            0,
+        )
     } else if let Some(state) = app.modal() {
         (mode_line(app, state, width), 0)
     } else {
@@ -265,7 +271,47 @@ fn file_line(app: &App, label: &'static str, badge: Style, badge_bg: Color) -> V
         Span::styled(label, badge),
         separator(SEPARATOR_LEFT, badge_bg, theme.status_c_bg),
     ];
-    spans.extend(after_hint_spans(app, usize::MAX));
+    let head = spans_width(&spans);
+    let after = after_hint_spans(app, usize::MAX);
+    let room = usize::MAX.saturating_sub(head + spans_width(&after));
+    spans.extend(explorer_vim_hint_spans(app, badge_bg, room));
+    spans.extend(after);
+    spans
+}
+
+/// Vim Key style hints while the explorer is focused: `[s]elect` `[f]ilter`.
+fn explorer_vim_hint_spans(app: &App, mark_bg: Color, room: usize) -> Vec<Span<'static>> {
+    use crate::input::ExplorerKeys;
+    if app.editor_prefs.modeless
+        || app.editor_prefs.key_style != crate::modal::KeyStyle::Vim
+        || !app.explorer.focused
+        || app.filtering()
+        || app.command_bar.is_some()
+        || app.find_mode.is_some()
+        || app.replace_mode.is_some()
+    {
+        return Vec::new();
+    }
+    let keys: &[_] = match app.explorer_keys() {
+        ExplorerKeys::VimNav if app.explorer.selecting => &[("f", "filter")],
+        ExplorerKeys::VimNav => &[("s", "select"), ("f", "filter")],
+        ExplorerKeys::VimFilter | ExplorerKeys::Immediate => return Vec::new(),
+    };
+    let theme = *app.styles();
+    let base = theme.status_c;
+    let mark = theme.status_c.fg(mark_bg).add_modifier(Modifier::BOLD);
+    let pairs: Vec<crate::modal::Hint> = keys
+        .iter()
+        .map(|(key, word)| crate::modal::Hint {
+            key: (*key).to_string(),
+            word: (*word).to_string(),
+            marks: vec![0],
+        })
+        .collect();
+    let mut spans = Vec::new();
+    for hint in super::command_bar::fit_hints(&pairs, room) {
+        spans.extend(super::command_bar::hint_spans(hint, base, mark));
+    }
     spans
 }
 

@@ -36,6 +36,10 @@ pub struct Explorer {
     pub selecting: bool,
     pub loading: bool,
     pub filter: String,
+    /// True while the name filter is accepting typed characters.
+    /// In Vim Key style this starts with `f` (or the `filter` command); otherwise
+    /// it follows focus and typing as before.
+    pub filter_editing: bool,
     /// Query shown in the filter box while a content search is active.
     pub file_query: Option<String>,
     pub git: HashMap<PathBuf, GitStatus>,
@@ -70,6 +74,7 @@ impl Explorer {
             selecting: false,
             loading: false,
             filter: String::new(),
+            filter_editing: false,
             file_query: None,
             git: HashMap::new(),
             file_hits: None,
@@ -151,6 +156,12 @@ impl Explorer {
     /// Drops sidebar focus. FILE mode stays until the caller leaves it.
     pub fn blur(&mut self) {
         self.focused = false;
+        self.filter_editing = false;
+    }
+
+    /// Begin typing in the name filter, without inserting a character.
+    pub fn start_filter(&mut self) {
+        self.filter_editing = true;
     }
 
     pub fn marked_count(&self) -> usize {
@@ -325,6 +336,7 @@ impl Explorer {
             return false;
         }
         self.filter.clear();
+        self.filter_editing = false;
         self.file_hits = None;
         self.file_query = None;
         let mut parent = path.as_path();
@@ -638,6 +650,7 @@ impl Explorer {
     }
 
     pub fn insert_filter(&mut self, text: &str) {
+        self.filter_editing = true;
         self.filter.push_str(text);
         self.on_filter_changed();
     }
@@ -650,6 +663,7 @@ impl Explorer {
 
     pub fn clear_filter(&mut self) {
         self.filter.clear();
+        self.filter_editing = false;
         self.on_filter_changed();
     }
 

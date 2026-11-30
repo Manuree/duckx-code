@@ -314,6 +314,7 @@ fn route_event(
             app.capturing(),
             app.drafting(),
             paste_burst,
+            app.explorer_keys(),
         )
     };
     let Some(action) = action else {

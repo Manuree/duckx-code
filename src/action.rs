@@ -349,6 +349,10 @@ pub enum SidebarAction {
     Mark,
     FilterInsert(String),
     FilterBackspace,
+    /// Vim Key style: start typing in the explorer name filter (`f`).
+    StartFilter,
+    /// Vim Key style: enter FILE mode (`s`), the same as the `select` command.
+    EnterSelect,
     /// Leave FILE mode, clear every file mark, and keep the sidebar focused.
     ExitSelect,
     /// Clears the filter, or returns focus to the editor when the filter is empty.

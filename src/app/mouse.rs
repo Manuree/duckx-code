@@ -100,6 +100,7 @@ impl App {
             self.capturing(),
             self.drafting(),
             &mut burst,
+            self.explorer_keys(),
         ) {
             self.handle(action);
         }

@@ -18,7 +18,20 @@ pub fn route(event: &Event, focus: Focus, selecting: bool) -> Option<SemanticAct
         false,
         false,
         &mut burst,
+        ExplorerKeys::Immediate,
     )
+}
+
+/// How printable keys behave in the explorer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplorerKeys {
+    /// Letters type into the name filter (Mnemonic Key style, or Modeless on).
+    Immediate,
+    /// Vim Key style: `s` enters FILE mode, `f` starts the filter, other letters
+    /// do not type into the filter.
+    VimNav,
+    /// Vim Key style after `f` (or a non-empty filter): letters type into the filter.
+    VimFilter,
 }
 
 /// `filtering` is the explorer FILTER state. `Space` and `Shift` mark files there,
@@ -32,10 +45,11 @@ pub fn route_flags(
     capturing: bool,
     drafting: bool,
     burst: &mut crate::agent::PasteBurst,
+    explorer_keys: ExplorerKeys,
 ) -> Option<SemanticAction> {
     match focus {
         Focus::Editor => route_editor(event, keys),
-        Focus::Sidebar => route_sidebar(event, selecting, filtering, keys),
+        Focus::Sidebar => route_sidebar(event, selecting, filtering, keys, explorer_keys),
         Focus::Prompt => route_prompt(event),
         Focus::Settings => route_settings(event, capturing, drafting),
         Focus::Agent => route_agent(event, keys, burst),
@@ -53,19 +67,24 @@ pub fn route_flags(
     }
 }
 
-/// Navigation keys drive the tree; printable keys type into the filter box.
+/// Navigation keys drive the tree; printable keys type into the filter box,
+/// except in Vim Key style navigation (`ExplorerKeys::VimNav`), where `s`
+/// enters FILE mode and `f` starts the filter.
 /// In FILE mode, `Space` marks files, `Shift+Space` opens the Command Bar, and `Esc` returns to NORMAL.
 fn route_sidebar(
     event: &Event,
     selecting: bool,
     filtering: bool,
     keys: &crate::keys::KeyMap,
+    explorer_keys: ExplorerKeys,
 ) -> Option<SemanticAction> {
     let key = match event {
         Event::Paste(text) => {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();
-            return (!text.is_empty())
-                .then_some(SemanticAction::Sidebar(SidebarAction::FilterInsert(text)));
+            if text.is_empty() || explorer_keys == ExplorerKeys::VimNav {
+                return None;
+            }
+            return Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(text)));
         }
         Event::Key(key) if key.kind != KeyEventKind::Release => key,
         _ => return None,
@@ -103,10 +122,18 @@ fn route_sidebar(
         KeyCode::Left => SidebarAction::Collapse { extend },
         KeyCode::Enter => SidebarAction::Activate,
         KeyCode::Backspace => SidebarAction::FilterBackspace,
+        KeyCode::Esc if explorer_keys == ExplorerKeys::VimFilter => SidebarAction::Escape,
         KeyCode::Esc if selecting => SidebarAction::ExitSelect,
         KeyCode::Esc if filtering => SidebarAction::Escape,
         KeyCode::Esc => SidebarAction::Escape,
         KeyCode::Char(' ') if marking && !ctrl && !alt && !shift => SidebarAction::Mark,
+        KeyCode::Char('s') if explorer_keys == ExplorerKeys::VimNav && !ctrl && !alt && !shift => {
+            SidebarAction::EnterSelect
+        }
+        KeyCode::Char('f') if explorer_keys == ExplorerKeys::VimNav && !ctrl && !alt && !shift => {
+            SidebarAction::StartFilter
+        }
+        KeyCode::Char(_) if explorer_keys == ExplorerKeys::VimNav => return None,
         KeyCode::Char(c) if !alt || ctrl => SidebarAction::FilterInsert(c.to_string()),
         _ => return None,
     };
@@ -969,6 +996,7 @@ mod tests {
                     false,
                     false,
                     &mut burst,
+                    ExplorerKeys::Immediate,
                 )
             },
             Some(SemanticAction::Sidebar(SidebarAction::Mark))
@@ -1061,6 +1089,7 @@ mod tests {
                 false,
                 false,
                 &mut burst,
+                ExplorerKeys::Immediate,
             )
         };
         assert_eq!(route(key(KeyCode::Char('s'), KeyModifiers::CONTROL)), None);
@@ -1267,6 +1296,7 @@ mod tests {
                 false,
                 false,
                 burst,
+                ExplorerKeys::Immediate,
             )
         };
         assert_eq!(
@@ -1499,6 +1529,94 @@ mod tests {
             Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(
                 "a".into()
             )))
+        );
+    }
+
+    #[test]
+    fn vim_explorer_nav_uses_s_and_f_instead_of_immediate_filter() {
+        let mut burst = crate::agent::PasteBurst::default();
+        let keys = crate::keys::KeyMap::defaults();
+        let mut nav = |code, mods, selecting| {
+            route_flags(
+                &key(code, mods),
+                Focus::Sidebar,
+                selecting,
+                false,
+                &keys,
+                false,
+                false,
+                &mut burst,
+                ExplorerKeys::VimNav,
+            )
+        };
+        assert_eq!(
+            nav(KeyCode::Char('s'), KeyModifiers::NONE, false),
+            Some(SemanticAction::Sidebar(SidebarAction::EnterSelect))
+        );
+        assert_eq!(
+            nav(KeyCode::Char('f'), KeyModifiers::NONE, false),
+            Some(SemanticAction::Sidebar(SidebarAction::StartFilter))
+        );
+        // Other letters, and Space outside FILE mode, do nothing.
+        assert_eq!(nav(KeyCode::Char('j'), KeyModifiers::NONE, false), None);
+        assert_eq!(nav(KeyCode::Char('a'), KeyModifiers::NONE, false), None);
+        assert_eq!(nav(KeyCode::Char(' '), KeyModifiers::NONE, false), None);
+        // Arrows, Enter, and Space-in-FILE stay as they were.
+        assert_eq!(
+            nav(KeyCode::Down, KeyModifiers::NONE, false),
+            Some(SemanticAction::Sidebar(SidebarAction::Down {
+                extend: false
+            }))
+        );
+        assert_eq!(
+            nav(KeyCode::Enter, KeyModifiers::NONE, false),
+            Some(SemanticAction::Sidebar(SidebarAction::Activate))
+        );
+        assert_eq!(
+            nav(KeyCode::Char(' '), KeyModifiers::NONE, true),
+            Some(SemanticAction::Sidebar(SidebarAction::Mark))
+        );
+        assert_eq!(
+            nav(KeyCode::Char(' '), KeyModifiers::SHIFT, false),
+            Some(SemanticAction::OpenCommandBar)
+        );
+        // Esc in FILE mode leaves FILE mode.
+        assert_eq!(
+            nav(KeyCode::Esc, KeyModifiers::NONE, true),
+            Some(SemanticAction::Sidebar(SidebarAction::ExitSelect))
+        );
+        drop(nav);
+        // After `f`, letters type into the filter again.
+        assert_eq!(
+            route_flags(
+                &key(KeyCode::Char('s'), KeyModifiers::NONE),
+                Focus::Sidebar,
+                false,
+                false,
+                &keys,
+                false,
+                false,
+                &mut burst,
+                ExplorerKeys::VimFilter,
+            ),
+            Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(
+                "s".into()
+            )))
+        );
+        // Esc while typing the filter clears it even if FILE mode is still on.
+        assert_eq!(
+            route_flags(
+                &key(KeyCode::Esc, KeyModifiers::NONE),
+                Focus::Sidebar,
+                true,
+                false,
+                &keys,
+                false,
+                false,
+                &mut burst,
+                ExplorerKeys::VimFilter,
+            ),
+            Some(SemanticAction::Sidebar(SidebarAction::Escape))
         );
     }
 
@@ -1762,6 +1880,7 @@ mod tests {
                 false,
                 true,
                 &mut burst,
+                ExplorerKeys::Immediate,
             )
         };
         let edit = |action| Some(SemanticAction::Settings(action));

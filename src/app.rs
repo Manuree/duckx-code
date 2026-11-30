@@ -2541,6 +2541,14 @@ impl App {
             self.message = Some("Exited FILE".to_string());
             return;
         }
+        if matches!(action, SidebarAction::EnterSelect) {
+            self.enter_select();
+            return;
+        }
+        if matches!(action, SidebarAction::StartFilter) {
+            self.explorer.start_filter();
+            return;
+        }
         let explorer = &mut self.explorer;
         let page = explorer.height.max(1) as isize;
         match action {
@@ -2555,7 +2563,11 @@ impl App {
             SidebarAction::Activate => {}
             SidebarAction::FilterInsert(text) => explorer.insert_filter(&text),
             SidebarAction::FilterBackspace => explorer.pop_filter(),
-            SidebarAction::Escape if !explorer.filter.is_empty() => explorer.clear_filter(),
+            SidebarAction::StartFilter => explorer.start_filter(),
+            SidebarAction::EnterSelect => {}
+            SidebarAction::Escape if explorer.filter_editing || !explorer.filter.is_empty() => {
+                explorer.clear_filter()
+            }
             SidebarAction::Escape => explorer.blur(),
             SidebarAction::Mark | SidebarAction::ExitSelect => {}
         }
@@ -4344,6 +4356,30 @@ impl App {
         self.file_find.is_some()
     }
 
+    /// How printable keys behave in the explorer for the current Modeless / Key style.
+    pub fn explorer_keys(&self) -> crate::input::ExplorerKeys {
+        use crate::input::ExplorerKeys;
+        use crate::modal::KeyStyle;
+        if self.filtering()
+            || self.editor_prefs.modeless
+            || self.editor_prefs.key_style != KeyStyle::Vim
+        {
+            return ExplorerKeys::Immediate;
+        }
+        if self.explorer.filter_editing || !self.explorer.filter.is_empty() {
+            ExplorerKeys::VimFilter
+        } else {
+            ExplorerKeys::VimNav
+        }
+    }
+
+    /// The filter box cursor is shown when typed characters go into the name filter.
+    pub fn explorer_filter_cursor(&self) -> bool {
+        self.explorer.focused
+            && self.explorer.file_query.is_none()
+            && self.explorer_keys() != crate::input::ExplorerKeys::VimNav
+    }
+
     /// True while REPLACE is aimed at the files in FILTER mode.
     pub fn replacing_files(&self) -> bool {
         self.replace_mode
@@ -5254,6 +5290,7 @@ impl App {
             CommandId::NewFile => self.begin_create(arg.unwrap_or(""), false)?,
             CommandId::NewFolder => self.begin_create(arg.unwrap_or(""), true)?,
             CommandId::Select => self.enter_select(),
+            CommandId::Filter => self.explorer.start_filter(),
             CommandId::Move => self.begin_move(arg.unwrap_or(""))?,
             CommandId::Delete => self.begin_delete()?,
             CommandId::Rename => self.begin_rename(arg.unwrap_or(""))?,
@@ -9343,6 +9380,7 @@ mod tests {
             app.capturing(),
             app.drafting(),
             &mut burst,
+            app.explorer_keys(),
         )
         .expect("Alt+arrow is bound");
         app.handle(action);
@@ -10632,6 +10670,7 @@ mod tests {
                 "find",
                 "replace",
                 "select",
+                "filter",
                 "rename",
                 "new-file",
                 "new-folder",
