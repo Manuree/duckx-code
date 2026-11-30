@@ -345,7 +345,7 @@ Settings → Editor → **Modeless** is On by default, and then nothing in this 
 
 **Start mode** (Settings → Editor) picks the mode when Modeless turns off and when duckx-code starts: Normal (the default) or Insert. There is one mode for the whole app; switching windows or tabs keeps it, except that Visual becomes Normal when another window gets the focus.
 
-**Key style** (Settings → Editor, or `key-style`) picks the keys of Normal and Visual: **Vim** (the default; the tables below) or **Mnemonic** (see [Mnemonic keys](#mnemonic-keys)). Insert is the same in both. In the explorer, Vim style also uses `s` to enter FILE mode and `f` to start the name filter (see [Explorer Sidebar](#8-explorer-sidebar)); Mnemonic is unchanged, and letters still filter immediately.
+**Key style** (Settings → Editor, or `key-style`) picks the keys of Normal and Visual: **Vim** (the default; the tables below) or **Mnemonic** (see [Mnemonic keys](#mnemonic-keys)). Insert is the same in both. In the explorer, Vim style also uses `s` to enter FILE mode, `f` to start the name filter, and `:` to open the Command Bar (see [Explorer Sidebar](#8-explorer-sidebar)); Mnemonic is unchanged, and letters still filter immediately.
 
 Every key below either does the same as a key duckx-code already has (shown in brackets) or runs a Command Bar command, so there is nothing new to learn behind it. `Ctrl`, `Alt`, and F-key shortcuts, the arrows, `Home`, `End`, `PgUp`, `PgDn`, and the mouse work in every mode exactly as in Modeless. Mode keys cannot be rebound yet; the shortcuts in Settings → Keybindings still can.
 
@@ -736,7 +736,7 @@ A file tree of the directory duckx-code was started from, on the left side of th
 * **Moving between surfaces:** editor windows and an open sidebar share `Ctrl + Arrows`. See [Editor Windows](#7-editor-windows). `Ctrl + Left` on the sidebar does nothing, and `Ctrl + Left` does not open a closed sidebar. Leaving the sidebar this way does not close it; `Ctrl + B` still does.
 * **Width:** the sidebar opens at 30 columns. `Alt + Right` adds four columns and `Alt + Left` removes four. It stops at 16 columns and at half the screen, and a notice says `Sidebar is at its widest` or `Sidebar is at its narrowest`. The editor keeps the other half. `wider` and `narrower` do the same thing. The width lasts until duckx-code quits. In the editor, `Alt + Left` / `Alt + Right` still move by word.
 * **Terminals that take `Ctrl + B`:** some integrated editor terminals and tmux (default prefix) intercept `Ctrl + B`. Use the `explorer` command from the Command Bar instead.
-* `Shift + Space` / `F1` open the Command Bar and `Ctrl + Q` quits from the sidebar too, including in FILE mode. `Space` without `Shift` marks files only in that mode.
+* `Shift + Space` / `F1` / `Ctrl + ;` open the Command Bar and `Ctrl + Q` quits from the sidebar too, including in FILE mode. In Vim Key style, `:` also opens the bar while navigating or in FILE mode (not while typing the name filter). `Space` without `Shift` marks files only in that mode.
 
 ### 8.2 Moving in the Tree
 
@@ -760,7 +760,7 @@ A file or folder created, deleted, or renamed on disk shows up while the sidebar
 
 The box has no title. A magnifying-glass icon sits at the left of the input. Every name containing the text (case-insensitive) is shown together with its parent folders, and the first match is selected. `Backspace` deletes the last filter character, and pasting adds to the filter. In FILE mode, `Space` marks files instead of typing a space into the filter.
 
-With **Key style** Vim (and Modeless off), the explorer starts in a navigation state: letters do not type into the filter. `s` enters FILE mode (the same as `select`). `f` (or the `filter` command) starts the filter, and then typing works as usual. `Esc` clears the filter and returns to navigation; a further `Esc` returns focus to the editor when the filter is already empty. The status bar shows `[s]elect` `[f]ilter` while navigating (and `[f]ilter` in FILE mode). Arrows, `Enter`, `PgUp` / `PgDn`, `Home` / `End`, and `Space` in FILE or FILTER mode are unchanged. Other letters are ignored until `f`. With **Key style** Mnemonic, and while Modeless is on, any printable character still starts the filter, as before.
+With **Key style** Vim (and Modeless off), the explorer starts in a navigation state: letters do not type into the filter. `s` enters FILE mode (the same as `select`). `f` (or the `filter` command) starts the filter, and then typing works as usual. `:` opens the Command Bar, as it does from the editor in Vim Normal, including in FILE mode; while typing the filter, `:` is a character in the name. `Esc` clears the filter and returns to navigation; a further `Esc` returns focus to the editor when the filter is already empty. The status bar shows `[s]elect` `[f]ilter` `: commands` while navigating (and `[f]ilter` `: commands` in FILE mode). Arrows, `Enter`, `PgUp` / `PgDn`, `Home` / `End`, and `Space` in FILE or FILTER mode are unchanged. Other letters are ignored until `f`. With **Key style** Mnemonic, and while Modeless is on, any printable character still starts the filter, as before, and `:` does not open the Command Bar.
 
 The counter in the filter box shows `visible/visible` with no filter and `matches/total` while filtering.
 
@@ -768,7 +768,7 @@ In FILE mode, movement without `Shift` clears the cover. Marks last until you `S
 
 ### 8.4 Changing Files
 
-Open the Command Bar while the explorer is focused (`Shift + Space` works in FILE mode too when the terminal reports it; `F1` and `Ctrl + ;` always do). Outside FILE mode the hints are `file-picker`, `workspace`, `find`, `replace`, `select`, `filter`, `rename`, `new-file`, `new-folder`, `reveal`, `explorer`, `setting`, `about`, and `quit`. Inside FILE mode they also include `move` and `delete`, after `select`. `replace` outside FILTER mode reports that it applies in FILTER mode.
+Open the Command Bar while the explorer is focused (in Vim Key style, `:` does this while navigating or in FILE mode, when not typing the name filter, including when the terminal sends `:` with no SHIFT; `Shift + Space` works when the terminal reports it; `F1` and `Ctrl + ;` always do). Outside FILE mode the hints are `file-picker`, `workspace`, `find`, `replace`, `select`, `filter`, `rename`, `new-file`, `new-folder`, `reveal`, `explorer`, `setting`, `about`, and `quit`. Inside FILE mode they also include `move` and `delete`, after `select`. `replace` outside FILTER mode reports that it applies in FILTER mode.
 
 | Command | Action |
 | :--- | :--- |

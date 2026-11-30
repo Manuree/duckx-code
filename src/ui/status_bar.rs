@@ -279,7 +279,8 @@ fn file_line(app: &App, label: &'static str, badge: Style, badge_bg: Color) -> V
     spans
 }
 
-/// Vim Key style hints while the explorer is focused: `[s]elect` `[f]ilter`.
+/// Vim Key style hints while the explorer is focused: `[s]elect` `[f]ilter`,
+/// and `: commands` as in the editor (the key is not a letter in the word).
 fn explorer_vim_hint_spans(app: &App, mark_bg: Color, room: usize) -> Vec<Span<'static>> {
     use crate::input::ExplorerKeys;
     if app.editor_prefs.modeless
@@ -293,8 +294,8 @@ fn explorer_vim_hint_spans(app: &App, mark_bg: Color, room: usize) -> Vec<Span<'
         return Vec::new();
     }
     let keys: &[_] = match app.explorer_keys() {
-        ExplorerKeys::VimNav if app.explorer.selecting => &[("f", "filter")],
-        ExplorerKeys::VimNav => &[("s", "select"), ("f", "filter")],
+        ExplorerKeys::VimNav if app.explorer.selecting => &[("f", "filter"), (":", "commands")],
+        ExplorerKeys::VimNav => &[("s", "select"), ("f", "filter"), (":", "commands")],
         ExplorerKeys::VimFilter | ExplorerKeys::Immediate => return Vec::new(),
     };
     let theme = *app.styles();
@@ -305,7 +306,12 @@ fn explorer_vim_hint_spans(app: &App, mark_bg: Color, room: usize) -> Vec<Span<'
         .map(|(key, word)| crate::modal::Hint {
             key: (*key).to_string(),
             word: (*word).to_string(),
-            marks: vec![0],
+            // Letter keys highlight that letter in the word; `:` is shown before it.
+            marks: if key.chars().all(|c| c.is_ascii_alphabetic()) {
+                vec![0]
+            } else {
+                vec![]
+            },
         })
         .collect();
     let mut spans = Vec::new();

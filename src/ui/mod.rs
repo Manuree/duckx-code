@@ -3463,16 +3463,24 @@ mod tests {
         let screen = draw(&app, 100, 16);
         assert!(screen.contains("select"), "{screen}");
         assert!(screen.contains("filter"), "{screen}");
+        assert!(screen.contains("commands"), "{screen}");
         // Letters in the names are highlighted (the key to press).
         assert!(
             screen.contains("select") && screen.contains("filter"),
             "{screen}"
         );
 
+        app.explorer.selecting = true;
+        let screen = draw(&app, 100, 16);
+        assert!(screen.contains("filter"), "{screen}");
+        assert!(screen.contains("commands"), "{screen}");
+
+        app.explorer.selecting = false;
         app.editor_prefs.key_style = crate::modal::KeyStyle::Mnemonic;
         let screen = draw(&app, 100, 16);
         assert!(!screen.contains("select"), "{screen}");
         assert!(!screen.contains("filter"), "{screen}");
+        assert!(!screen.contains("commands"), "{screen}");
     }
 
     #[test]

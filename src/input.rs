@@ -67,9 +67,25 @@ pub fn route_flags(
     }
 }
 
+/// True when `:` (or `Shift+;`) should open the Command Bar in Vim explorer nav.
+fn vim_nav_opens_command_bar(key: &KeyEvent, explorer_keys: ExplorerKeys) -> bool {
+    if explorer_keys != ExplorerKeys::VimNav {
+        return false;
+    }
+    let mods = key.modifiers;
+    if mods.contains(KeyModifiers::CONTROL) || mods.contains(KeyModifiers::ALT) {
+        return false;
+    }
+    match key.code {
+        KeyCode::Char(':') => true,
+        KeyCode::Char(';') if mods.contains(KeyModifiers::SHIFT) => true,
+        _ => false,
+    }
+}
+
 /// Navigation keys drive the tree; printable keys type into the filter box,
 /// except in Vim Key style navigation (`ExplorerKeys::VimNav`), where `s`
-/// enters FILE mode and `f` starts the filter.
+/// enters FILE mode, `f` starts the filter, and `:` opens the Command Bar.
 /// In FILE mode, `Space` marks files, `Shift+Space` opens the Command Bar, and `Esc` returns to NORMAL.
 fn route_sidebar(
     event: &Event,
@@ -109,6 +125,9 @@ fn route_sidebar(
             KeyCode::Left => return Some(SemanticAction::ResizeSidebar { wider: false }),
             _ => {}
         }
+    }
+    if vim_nav_opens_command_bar(key, explorer_keys) {
+        return Some(SemanticAction::OpenCommandBar);
     }
 
     let action = match key.code {
@@ -1585,6 +1604,21 @@ mod tests {
             nav(KeyCode::Esc, KeyModifiers::NONE, true),
             Some(SemanticAction::Sidebar(SidebarAction::ExitSelect))
         );
+        // `:` opens the Command Bar in nav and FILE mode, with or without SHIFT.
+        assert_eq!(
+            nav(KeyCode::Char(':'), KeyModifiers::NONE, false),
+            Some(SemanticAction::OpenCommandBar)
+        );
+        assert_eq!(
+            nav(KeyCode::Char(':'), KeyModifiers::SHIFT, true),
+            Some(SemanticAction::OpenCommandBar)
+        );
+        assert_eq!(
+            nav(KeyCode::Char(';'), KeyModifiers::SHIFT, false),
+            Some(SemanticAction::OpenCommandBar)
+        );
+        // A bare `;` does not.
+        assert_eq!(nav(KeyCode::Char(';'), KeyModifiers::NONE, false), None);
         drop(nav);
         // After `f`, letters type into the filter again.
         assert_eq!(
@@ -1601,6 +1635,39 @@ mod tests {
             ),
             Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(
                 "s".into()
+            )))
+        );
+        // While typing the filter, `:` is a literal character.
+        assert_eq!(
+            route_flags(
+                &key(KeyCode::Char(':'), KeyModifiers::NONE),
+                Focus::Sidebar,
+                false,
+                false,
+                &keys,
+                false,
+                false,
+                &mut burst,
+                ExplorerKeys::VimFilter,
+            ),
+            Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(
+                ":".into()
+            )))
+        );
+        assert_eq!(
+            route_flags(
+                &key(KeyCode::Char(':'), KeyModifiers::SHIFT),
+                Focus::Sidebar,
+                true,
+                false,
+                &keys,
+                false,
+                false,
+                &mut burst,
+                ExplorerKeys::VimFilter,
+            ),
+            Some(SemanticAction::Sidebar(SidebarAction::FilterInsert(
+                ":".into()
             )))
         );
         // Esc while typing the filter clears it even if FILE mode is still on.
