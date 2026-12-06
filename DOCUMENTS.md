@@ -299,7 +299,7 @@ Files are matched to a server by their extension (or, for `Gemfile` / `Rakefile`
 * **Missing server:** a notice says `No language server found. Install … for code diagnostics` once per session, and the file stays plain.
 * **Crash:** a server that stops after it was ready is restarted up to 3 times, waiting 1, 2, then 4 seconds. A server that stops before it is ready, or after the third restart, stays stopped until duckx-code restarts. The status bar shows the last line it printed.
 * **Large files:** files over 8 MB are not sent to a server.
-* **Logs:** each server's stderr is written to `%APPDATA%\duckx-code\logs\lsp-<name>.log` (elsewhere, `logs/` under the config directory from [Settings](#10-settings)). The file is replaced each time the server starts.
+* **Logs:** each server's stderr is written to `%APPDATA%\Duckx\duckx-code\logs\lsp-<name>.log` (elsewhere, `logs/` under the config directory from [Settings](#10-settings)). The file is replaced each time the server starts.
 * **Quit:** servers are asked to shut down and are stopped after 2 seconds at most.
 
 | Keys / Command | Action |
@@ -938,12 +938,12 @@ The choice is written to `settings.json`:
 
 A changed keybinding is added only when it differs from the built-in chord, under `keybindings`, for example `"save": "ctrl+shift+s"`. Restoring that row removes the entry. A file written by an older version, with only the theme ids, still loads.
 
-On Windows that file is `%APPDATA%\duckx-code\settings.json`. Elsewhere it is `$XDG_CONFIG_HOME/duckx-code/settings.json`, or `~/.config/duckx-code/settings.json` when `XDG_CONFIG_HOME` is unset.
+On Windows that file is `%APPDATA%\Duckx\duckx-code\settings.json`. Elsewhere it is `$XDG_CONFIG_HOME/duckx-code/settings.json`, or `~/.config/duckx-code/settings.json` when `XDG_CONFIG_HOME` is unset.
 
 User themes live next to it:
 
-* `%APPDATA%\duckx-code\themes\color\*.json` — interface
-* `%APPDATA%\duckx-code\themes\syntax\*.json` — code
+* `%APPDATA%\Duckx\duckx-code\themes\color\*.json` — interface
+* `%APPDATA%\Duckx\duckx-code\themes\syntax\*.json` — code
 
 A file with the same `id` as a built-in replaces that built-in. A new `id` is added at the end of the list. A file that is not valid JSON is skipped, and a notice says which file failed. The shipped documents are in `themes/color` and `themes/syntax` in the repository; those are the shape to copy. Colors are `#rrggbb`.
 

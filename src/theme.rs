@@ -832,16 +832,30 @@ fn read_theme_dir<T: for<'de> Deserialize<'de>>(dir: &Path, warnings: &mut Vec<S
     themes
 }
 
-/// Directory that holds `settings.json` and the user's `themes` folder.
-/// `APPDATA` when it is set, otherwise `XDG_CONFIG_HOME` or `~/.config`.
+/// Directory that holds `settings.json`, `session.json`, user themes, and logs.
+///
+/// When `APPDATA` is set (Windows): `%APPDATA%\Duckx\duckx-code`.
+/// Otherwise `$XDG_CONFIG_HOME/duckx-code`, or `~/.config/duckx-code`.
 pub fn config_dir() -> PathBuf {
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        return PathBuf::from(appdata).join("duckx-code");
+    config_dir_from_env(
+        std::env::var_os("APPDATA"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
+    )
+}
+
+fn config_dir_from_env(
+    appdata: Option<std::ffi::OsString>,
+    xdg: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+) -> PathBuf {
+    if let Some(appdata) = appdata {
+        return PathBuf::from(appdata).join("Duckx").join("duckx-code");
     }
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+    if let Some(xdg) = xdg {
         return PathBuf::from(xdg).join("duckx-code");
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+    if let Some(home) = home {
         return PathBuf::from(home).join(".config").join("duckx-code");
     }
     PathBuf::from(".duckx-code")
@@ -1144,5 +1158,34 @@ mod tests {
         assert_eq!(appearance.color.id, "tokyo-night");
         assert_eq!(appearance.syntax.id, "tokyo-night");
         assert!(warning.unwrap().contains("nope"));
+    }
+
+    #[test]
+    fn config_dir_on_windows_sits_inside_the_duckx_folder() {
+        let appdata = PathBuf::from("/tmp/Roaming");
+        let dir = config_dir_from_env(
+            Some(appdata.clone().into_os_string()),
+            Some("/xdg-config".into()),
+            Some("/home/me".into()),
+        );
+        assert_eq!(dir, appdata.join("Duckx").join("duckx-code"));
+        assert_eq!(dir.file_name().unwrap(), "duckx-code");
+        assert_eq!(dir.parent().unwrap().file_name().unwrap(), "Duckx");
+    }
+
+    #[test]
+    fn config_dir_without_appdata_keeps_xdg_or_home_dot_config() {
+        assert_eq!(
+            config_dir_from_env(None, Some("/custom/config".into()), Some("/home/me".into())),
+            PathBuf::from("/custom/config").join("duckx-code")
+        );
+        assert_eq!(
+            config_dir_from_env(None, None, Some("/home/me".into())),
+            PathBuf::from("/home/me").join(".config").join("duckx-code")
+        );
+        assert_eq!(
+            config_dir_from_env(None, None, None),
+            PathBuf::from(".duckx-code")
+        );
     }
 }

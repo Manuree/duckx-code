@@ -128,7 +128,7 @@ duckx-code captures the mouse by default. To use the terminal's own selection in
 
 ## Configuration
 
-Settings and the last session are stored in `%APPDATA%\duckx-code` on Windows, and in `$XDG_CONFIG_HOME/duckx-code` or `~/.config/duckx-code` elsewhere. The `setting` command opens the Settings page, where you can change the theme, the assistant provider and model, language servers, and keybindings.
+Settings and the last session are stored in `%APPDATA%\Duckx\duckx-code` on Windows, and in `$XDG_CONFIG_HOME/duckx-code` or `~/.config/duckx-code` elsewhere. The `setting` command opens the Settings page, where you can change the theme, the assistant provider and model, language servers, and keybindings.
 
 ## Documentation
 
