@@ -39,6 +39,9 @@ pub enum SettingId {
     ColorTheme,
     /// Code colors. `Enter` opens the theme list.
     SyntaxTheme,
+    /// Give the top and bottom screen rows one background, the editor's, so a
+    /// terminal that colors pane chrome from those rows (Rex) matches the app.
+    UniformEdgeRows,
     /// Remove spaces at the end of a line on save.
     TrimTrailingSpace,
     /// Add a newline at the end of a file on save.
@@ -1523,6 +1526,7 @@ impl AiPrefs {
                 | SettingId::ColorizeBrackets
                 | SettingId::ColorTheme
                 | SettingId::SyntaxTheme
+                | SettingId::UniformEdgeRows
                 | SettingId::TrimTrailingSpace
                 | SettingId::FinalNewline
                 | SettingId::ShowHidden
@@ -1853,6 +1857,10 @@ pub struct EditorPrefs {
     /// Color `()[]{}` by nesting depth. On by default.
     #[serde(default = "enabled")]
     pub colorize_brackets: bool,
+    /// Paint every cell of the top and bottom rows with the editor background.
+    /// Off by default.
+    #[serde(default)]
+    pub uniform_edge_rows: bool,
 }
 
 impl Default for EditorPrefs {
@@ -1870,6 +1878,7 @@ impl Default for EditorPrefs {
             key_style: crate::modal::KeyStyle::Vim,
             match_brackets: true,
             colorize_brackets: true,
+            uniform_edge_rows: false,
         }
     }
 }
@@ -1890,7 +1899,8 @@ impl EditorPrefs {
             | SettingId::Modeless
             | SettingId::ModeHints
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => vec!["On".into(), "Off".into()],
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => vec!["On".into(), "Off".into()],
             SettingId::StartMode => vec!["Normal".into(), "Insert".into()],
             SettingId::KeyStyle => vec!["Vim".into(), "Mnemonic".into()],
             SettingId::LineEnding => vec!["Auto".into(), "LF".into(), "CRLF".into()],
@@ -1914,6 +1924,7 @@ impl EditorPrefs {
             SettingId::KeyStyle => self.key_style.index(),
             SettingId::MatchBrackets => usize::from(!self.match_brackets),
             SettingId::ColorizeBrackets => usize::from(!self.colorize_brackets),
+            SettingId::UniformEdgeRows => usize::from(!self.uniform_edge_rows),
             SettingId::LineEnding => self.line_ending.index(),
             _ => 0,
         }
@@ -1932,6 +1943,7 @@ impl EditorPrefs {
             SettingId::KeyStyle => self.key_style.as_str().to_string(),
             SettingId::MatchBrackets => on_off(self.match_brackets),
             SettingId::ColorizeBrackets => on_off(self.colorize_brackets),
+            SettingId::UniformEdgeRows => on_off(self.uniform_edge_rows),
             SettingId::LineEnding => self.line_ending.as_str().to_string(),
             _ => String::new(),
         }
@@ -1961,6 +1973,7 @@ impl EditorPrefs {
             SettingId::KeyStyle => self.key_style = crate::modal::KeyStyle::from_index(index),
             SettingId::MatchBrackets => self.match_brackets = index == 0,
             SettingId::ColorizeBrackets => self.colorize_brackets = index == 0,
+            SettingId::UniformEdgeRows => self.uniform_edge_rows = index == 0,
             SettingId::LineEnding => self.line_ending = LineEndingPref::from_index(index),
             _ => {}
         }
@@ -1993,6 +2006,7 @@ impl EditorPrefs {
             }
             SettingId::MatchBrackets => self.match_brackets = token != "off",
             SettingId::ColorizeBrackets => self.colorize_brackets = token != "off",
+            SettingId::UniformEdgeRows => self.uniform_edge_rows = token == "on",
             SettingId::LineEnding => {
                 self.line_ending = match token {
                     "lf" => LineEndingPref::Lf,
@@ -2020,6 +2034,7 @@ impl EditorPrefs {
             SettingId::KeyStyle => self.key_style = defaults.key_style,
             SettingId::MatchBrackets => self.match_brackets = defaults.match_brackets,
             SettingId::ColorizeBrackets => self.colorize_brackets = defaults.colorize_brackets,
+            SettingId::UniformEdgeRows => self.uniform_edge_rows = defaults.uniform_edge_rows,
             SettingId::LineEnding => self.line_ending = defaults.line_ending,
             _ => {}
         }
@@ -2487,6 +2502,11 @@ pub fn sections() -> &'static [Section] {
                             label: "Syntax colors",
                             detail: "Colors used for code.",
                             id: SettingId::SyntaxTheme,
+                        },
+                        Item {
+                            label: "Uniform edge rows",
+                            detail: "Paint the top and bottom rows with the editor background, for terminals like Rex that color pane chrome from those rows.",
+                            id: SettingId::UniformEdgeRows,
                         },
                     ],
                 ),

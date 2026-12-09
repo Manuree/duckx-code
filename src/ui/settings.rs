@@ -359,7 +359,8 @@ fn choice_label(app: &App, id: SettingId, open: bool, capturing: bool) -> String
         | SettingId::StartMode
         | SettingId::KeyStyle
         | SettingId::MatchBrackets
-        | SettingId::ColorizeBrackets => {
+        | SettingId::ColorizeBrackets
+        | SettingId::UniformEdgeRows => {
             format!("{} {mark}", app.editor_prefs.choice_label(id))
         }
         SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
@@ -678,7 +679,8 @@ fn paint_menu(
         | SettingId::StartMode
         | SettingId::KeyStyle
         | SettingId::MatchBrackets
-        | SettingId::ColorizeBrackets => crate::settings::EditorPrefs::choice_names(id),
+        | SettingId::ColorizeBrackets
+        | SettingId::UniformEdgeRows => crate::settings::EditorPrefs::choice_names(id),
         SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
             crate::settings::FilePrefs::choice_names(id)
         }
