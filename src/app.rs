@@ -678,8 +678,13 @@ pub struct App {
     /// Workspace-relative paths, most recently opened first.
     recent_files: Vec<String>,
     /// Last terminal size, so `Ctrl` + arrow uses the same rectangles as the screen.
+    /// Size of the area the UI is laid out in: the terminal less the edge margin.
     screen_width: u16,
     screen_height: u16,
+    /// Size of the terminal, and the cells the edge margin leaves on each side
+    /// (0 or 1). See `ui::edge_margin`.
+    terminal_size: (u16, u16),
+    screen_margin: u16,
     /// Background work queued by actions; drained and run by the main loop.
     jobs: Vec<Job>,
     pub should_quit: bool,
@@ -843,6 +848,8 @@ impl App {
             recent_files: Vec::new(),
             screen_width: 120,
             screen_height: 40,
+            terminal_size: (120, 40),
+            screen_margin: 0,
             jobs: Vec::new(),
             should_quit: false,
             pane_select: None,
@@ -1057,9 +1064,28 @@ impl App {
             .expect("active editor exists")
     }
 
+    /// The terminal's size. The UI is laid out in `content_area`, which is smaller
+    /// by the edge margin on every side when that setting is on.
     pub fn set_screen_size(&mut self, width: u16, height: u16) {
-        self.screen_width = width;
-        self.screen_height = height;
+        self.terminal_size = (width, height);
+        self.sync_screen();
+    }
+
+    /// Work out the edge margin and the layout area from the terminal size and
+    /// the setting. Runs on every resize and every mouse event, so a toggle
+    /// never leaves clicks mapped to the old layout.
+    fn sync_screen(&mut self) {
+        let (width, height) = self.terminal_size;
+        let area = crate::ui::content_area(self.editor_prefs.edge_margin, width, height);
+        self.screen_margin = crate::ui::edge_margin(self.editor_prefs.edge_margin, width, height);
+        self.screen_width = area.width;
+        self.screen_height = area.height;
+    }
+
+    /// Where the UI is laid out, from (0, 0): the terminal less the edge margin.
+    /// The screen draws it `screen_margin` cells in.
+    pub fn content_area(&self) -> ratatui::layout::Rect {
+        ratatui::layout::Rect::new(0, 0, self.screen_width, self.screen_height)
     }
 
     pub fn styles(&self) -> &crate::theme::UiStyles {
@@ -2680,13 +2706,13 @@ impl App {
         ));
     }
 
-    /// `uniform-edge-rows`: flip Uniform edge rows (Settings → Appearance) and save it.
-    fn toggle_uniform_edge_rows(&mut self) {
-        self.editor_prefs.uniform_edge_rows = !self.editor_prefs.uniform_edge_rows;
+    /// `edge-margin`: flip Edge margin (Settings → Appearance) and save it.
+    fn toggle_edge_margin(&mut self) {
+        self.editor_prefs.edge_margin = !self.editor_prefs.edge_margin;
         self.queue_settings_save();
         self.message = Some(format!(
-            "Uniform edge rows {}",
-            if self.editor_prefs.uniform_edge_rows {
+            "Edge margin {}",
+            if self.editor_prefs.edge_margin {
                 "on"
             } else {
                 "off"
@@ -3729,7 +3755,7 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::UniformEdgeRows => {
+            | SettingId::EdgeMargin => {
                 self.editor_prefs.set_choice(id, index);
                 self.apply_editor_prefs();
             }
@@ -3808,7 +3834,7 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::UniformEdgeRows => {
+            | SettingId::EdgeMargin => {
                 self.editor_prefs.restore_choice(id, origin);
                 self.apply_editor_prefs();
             }
@@ -3880,7 +3906,7 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::UniformEdgeRows => self.editor_prefs.choice_token(id),
+            | SettingId::EdgeMargin => self.editor_prefs.choice_token(id),
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
                 self.file_prefs.choice_token(id)
             }
@@ -3953,7 +3979,7 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::UniformEdgeRows => (
+            | SettingId::EdgeMargin => (
                 self.editor_prefs.choice_index(id),
                 self.editor_prefs.choice_token(id),
                 EditorPrefs::choice_names(id).len(),
@@ -4087,7 +4113,7 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::UniformEdgeRows => {
+            | SettingId::EdgeMargin => {
                 self.editor_prefs.reset(id);
             }
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
@@ -5339,7 +5365,7 @@ impl App {
             CommandId::BracketMatch => self.toggle_bracket_pref(false),
             CommandId::BracketColors => self.toggle_bracket_pref(true),
             CommandId::DoubleEsc => self.toggle_double_esc(),
-            CommandId::UniformEdgeRows => self.toggle_uniform_edge_rows(),
+            CommandId::EdgeMargin => self.toggle_edge_margin(),
             CommandId::Modeless => self.toggle_modeless(),
             CommandId::ModeHints => self.toggle_mode_hints(),
             CommandId::SaveClose => {
@@ -10704,7 +10730,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
-                "uniform-edge-rows",
+                "edge-margin",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -10915,29 +10941,39 @@ mod tests {
     }
 
     #[test]
-    fn uniform_edge_rows_is_an_appearance_row_off_by_default_and_saved() {
+    fn edge_margin_is_an_appearance_row_off_by_default_and_saved() {
         use crate::settings::{SettingId, SettingsFile};
         let appearance = crate::settings::sections()
             .iter()
             .find(|section| section.name == "Appearance")
             .expect("Appearance section");
-        assert!(appearance.items.iter().any(|item| {
-            item.label == "Uniform edge rows" && item.id == SettingId::UniformEdgeRows
-        }));
+        assert!(
+            appearance
+                .items
+                .iter()
+                .any(|item| { item.label == "Edge margin" && item.id == SettingId::EdgeMargin })
+        );
         let older: SettingsFile = serde_json::from_str(r#"{"editor": {"mouse": false}}"#).unwrap();
-        assert!(!older.editor.uniform_edge_rows);
+        assert!(!older.editor.edge_margin);
         let on: SettingsFile =
+            serde_json::from_str(r#"{"editor": {"edge_margin": true}}"#).unwrap();
+        assert!(on.editor.edge_margin);
+        // The first version of this setting was called `uniform_edge_rows`.
+        let old_name: SettingsFile =
             serde_json::from_str(r#"{"editor": {"uniform_edge_rows": true}}"#).unwrap();
-        assert!(on.editor.uniform_edge_rows);
+        assert!(old_name.editor.edge_margin);
+        let saved = serde_json::to_string(&on).unwrap();
+        assert!(saved.contains("\"edge_margin\":true"), "{saved}");
+        assert!(!saved.contains("uniform_edge_rows"), "{saved}");
 
         let mut app = App::new(Buffer::from_text("x\n"), None);
-        assert!(!app.editor_prefs.uniform_edge_rows);
-        app.run_command(crate::command::CommandId::UniformEdgeRows, None)
+        assert!(!app.editor_prefs.edge_margin);
+        app.run_command(crate::command::CommandId::EdgeMargin, None)
             .unwrap();
-        assert!(app.editor_prefs.uniform_edge_rows);
-        app.run_command(crate::command::CommandId::UniformEdgeRows, None)
+        assert!(app.editor_prefs.edge_margin);
+        app.run_command(crate::command::CommandId::EdgeMargin, None)
             .unwrap();
-        assert!(!app.editor_prefs.uniform_edge_rows);
+        assert!(!app.editor_prefs.edge_margin);
     }
 
     #[test]

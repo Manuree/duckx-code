@@ -113,7 +113,7 @@ fn allowed_in_preview(id: CommandId) -> bool {
             | CommandId::CopyRelativePath
             | CommandId::Rename
             | CommandId::DoubleEsc
-            | CommandId::UniformEdgeRows
+            | CommandId::EdgeMargin
     )
 }
 

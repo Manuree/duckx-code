@@ -19,7 +19,7 @@ use std::path::Path;
 
 use ratatui::{
     Frame, Terminal,
-    backend::Backend,
+    backend::{Backend, TestBackend},
     buffer::CellDiffOption,
     layout::Rect,
     style::{Modifier, Style},
@@ -521,7 +521,65 @@ fn backend_error(err: impl std::fmt::Display) -> io::Error {
     io::Error::other(err.to_string())
 }
 
+/// The cells left empty on every side of the screen, 0 or 1.
+///
+/// Settings → Appearance → Edge margin. With it on, the whole UI is laid out in
+/// the screen shrunk by one cell on every side, and the ring of cells left is
+/// filled with the editor background. A terminal such as Rex that colors its pane
+/// header and padding from the top and bottom rows then sees one color there.
+/// A screen under [`EDGE_MARGIN_MIN_WIDTH`] by [`EDGE_MARGIN_MIN_HEIGHT`] keeps
+/// no margin: the UI needs those cells.
+pub fn edge_margin(enabled: bool, width: u16, height: u16) -> u16 {
+    u16::from(enabled && width >= EDGE_MARGIN_MIN_WIDTH && height >= EDGE_MARGIN_MIN_HEIGHT)
+}
+
+/// Narrowest screen that keeps the edge margin.
+pub const EDGE_MARGIN_MIN_WIDTH: u16 = 20;
+/// Shortest screen that keeps the edge margin.
+pub const EDGE_MARGIN_MIN_HEIGHT: u16 = 8;
+
+/// The part of a `width` by `height` screen the UI is laid out in.
+pub fn content_area(enabled: bool, width: u16, height: u16) -> Rect {
+    let margin = edge_margin(enabled, width, height);
+    Rect::new(
+        0,
+        0,
+        width.saturating_sub(2 * margin),
+        height.saturating_sub(2 * margin),
+    )
+}
+
 pub fn render(frame: &mut Frame, app: &App) {
+    let full = frame.area();
+    let margin = edge_margin(app.editor_prefs.edge_margin, full.width, full.height);
+    if margin == 0 {
+        render_content(frame, app);
+        return;
+    }
+    // Everything below lays out from (0, 0) in the smaller area, so the UI draws
+    // into a buffer of that size, which is then copied one cell in. The margin
+    // is the editor background, blank.
+    let theme = *app.styles();
+    frame.render_widget(
+        Block::new().style(Style::new().fg(theme.editor_fg).bg(theme.editor_bg)),
+        full,
+    );
+    let inner = content_area(true, full.width, full.height);
+    let mut offscreen =
+        Terminal::new(TestBackend::new(inner.width, inner.height)).expect("an in-memory terminal");
+    offscreen
+        .draw(|inner_frame| render_content(inner_frame, app))
+        .expect("an in-memory terminal draws");
+    let source = offscreen.backend().buffer();
+    let target = frame.buffer_mut();
+    for y in 0..inner.height {
+        for x in 0..inner.width {
+            target[(full.x + margin + x, full.y + margin + y)] = source[(x, y)].clone();
+        }
+    }
+}
+
+fn render_content(frame: &mut Frame, app: &App) {
     cursor::clear();
     let area = frame.area();
     let theme = *app.styles();
@@ -655,62 +713,6 @@ pub fn render(frame: &mut Frame, app: &App) {
         command_bar::render_key_list(frame, app, area, floor);
     }
     paint_block_cursor(frame, cursor_look(app, editor_cursor));
-    if app.editor_prefs.uniform_edge_rows {
-        paint_uniform_edge_rows(frame.buffer_mut(), theme.editor_bg, theme.editor_fg);
-    }
-}
-
-/// Settings → Appearance → Uniform edge rows: after everything is drawn, give
-/// every cell of the top row and the bottom row the editor background. A
-/// terminal such as Rex that colors its pane header and padding from those two
-/// rows then matches the app. Text stays readable: a foreground that would be
-/// the new background (the mode badge's dark text on its colored badge) takes
-/// the cell's old background instead, so the badge becomes colored text on the
-/// editor background. A reversed cell (the block cursor) shows its foreground
-/// as its background; the swap is baked into its colors and the modifier is
-/// dropped, so its stored background is the editor background as well.
-fn paint_uniform_edge_rows(
-    buf: &mut ratatui::buffer::Buffer,
-    edge_bg: ratatui::style::Color,
-    fallback_fg: ratatui::style::Color,
-) {
-    let area = buf.area;
-    if area.height == 0 || area.width == 0 {
-        return;
-    }
-    let mut rows = vec![area.y];
-    if area.height > 1 {
-        rows.push(area.bottom() - 1);
-    }
-    for y in rows {
-        for x in area.x..area.right() {
-            let cell = &mut buf[(x, y)];
-            if cell.modifier.contains(Modifier::REVERSED) {
-                // The block cursor. Reversed, the cell shows its foreground as
-                // its background, so bake the swap in and drop the modifier:
-                // the stored background becomes the editor background too.
-                let visual_fg = cell.bg;
-                cell.modifier.remove(Modifier::REVERSED);
-                cell.set_bg(edge_bg);
-                cell.fg = if visual_fg != edge_bg {
-                    visual_fg
-                } else {
-                    fallback_fg
-                };
-                continue;
-            }
-            let old_bg = cell.bg;
-            let old_fg = cell.fg;
-            cell.set_bg(edge_bg);
-            if old_fg == edge_bg {
-                cell.fg = if old_bg != edge_bg {
-                    old_bg
-                } else {
-                    fallback_fg
-                };
-            }
-        }
-    }
 }
 
 /// How the editor cursor is painted. Modeless on, and every surface but an editor
@@ -4082,217 +4084,175 @@ mod tests {
 }
 
 #[cfg(test)]
-mod uniform_edge_rows_tests {
-    use ratatui::{Terminal, backend::TestBackend, style::Color};
+mod edge_margin_tests {
+    use ratatui::{Terminal, backend::TestBackend, buffer::Buffer as CellBuffer, style::Color};
 
+    use crate::action::{CommandBarAction, SemanticAction};
     use crate::app::App;
     use crate::buffer::Buffer;
+    use crate::modal::EditMode;
 
-    /// Background of every cell of row `y`, and the foregrounds.
-    fn row_colors(app: &App, width: u16, height: u16, y: u16) -> (Vec<Color>, Vec<Color>) {
+    const LAYOUTS: [&str; 9] = [
+        "plain",
+        "explorer",
+        "split",
+        "command bar",
+        "agent",
+        "explorer and agent",
+        "insert",
+        "visual",
+        "message",
+    ];
+
+    fn app_for(name: &str, margin: bool) -> App {
+        let mut app = App::new(Buffer::from_text("one\ntwo\nthree\n"), None);
+        app.editor_prefs.edge_margin = margin;
+        match name {
+            "explorer" => app.explorer.open = true,
+            "split" => {
+                app.handle(SemanticAction::OpenCommandBar);
+                app.handle(SemanticAction::CommandBar(CommandBarAction::Insert(
+                    "split-right".into(),
+                )));
+                app.handle(SemanticAction::CommandBar(CommandBarAction::Submit));
+            }
+            "command bar" => app.handle(SemanticAction::OpenCommandBar),
+            "agent" => app.agent.open = true,
+            "explorer and agent" => {
+                app.explorer.open = true;
+                app.agent.open = true;
+            }
+            "insert" => app.modal_state.mode = EditMode::Insert,
+            "visual" => app.modal_state.mode = EditMode::Visual { line: false },
+            "message" => app.message = Some("Saved".into()),
+            _ => {}
+        }
+        app
+    }
+
+    fn run(app: &mut App, command: &str) {
+        app.handle(SemanticAction::OpenCommandBar);
+        app.handle(SemanticAction::CommandBar(CommandBarAction::Insert(
+            command.into(),
+        )));
+        app.handle(SemanticAction::CommandBar(CommandBarAction::Submit));
+    }
+
+    /// Draws `app` the way the main loop does: the terminal size first.
+    fn draw(app: &mut App, width: u16, height: u16) -> CellBuffer {
+        app.set_screen_size(width, height);
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| super::render(frame, app)).unwrap();
-        let buffer = terminal.backend().buffer();
-        let bg = (0..width).map(|x| buffer[(x, y)].bg).collect();
-        let fg = (0..width).map(|x| buffer[(x, y)].fg).collect();
-        (bg, fg)
-    }
-
-    fn all_cells(app: &App, width: u16, height: u16) -> Vec<(String, Color, Color)> {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| super::render(frame, app)).unwrap();
-        let buffer = terminal.backend().buffer();
-        let mut out = Vec::new();
-        for y in 0..height {
-            for x in 0..width {
-                let c = &buffer[(x, y)];
-                out.push((c.symbol().to_string(), c.fg, c.bg));
-            }
-        }
-        out
-    }
-
-    fn distinct(colors: &[Color]) -> usize {
-        let mut seen: Vec<Color> = Vec::new();
-        for c in colors {
-            if !seen.contains(c) {
-                seen.push(*c);
-            }
-        }
-        seen.len()
+        terminal.backend().buffer().clone()
     }
 
     #[test]
-    fn uniform_edge_rows_is_off_by_default_and_the_status_line_keeps_its_badge() {
-        let mut app = App::new(Buffer::from_text("one\ntwo\n"), None);
-        assert!(!app.editor_prefs.uniform_edge_rows);
-        app.explorer.open = true;
-        let (width, height) = (80, 16);
-        let editor_bg = app.styles().editor_bg;
-        // Off: the bottom status row still has the colored mode badge.
-        let (bottom, _) = row_colors(&app, width, height, height - 1);
-        assert!(
-            bottom.iter().any(|c| *c != editor_bg),
-            "off, the status row keeps its own colors: {bottom:?}"
-        );
-    }
-
-    #[test]
-    fn uniform_edge_rows_keeps_the_mode_badge_readable() {
-        let mut app = App::new(Buffer::from_text("one\n"), None);
-        let width = 100;
-        let height = 14;
-        let editor_bg = app.styles().editor_bg;
-        let mode = app.mode_color();
-        app.editor_prefs.uniform_edge_rows = true;
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| super::render(frame, &app)).unwrap();
-        let buffer = terminal.backend().buffer();
-        let y = height - 1;
-        let text: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
-        let start = text.find("NORMAL").expect(&text);
-        let x = text[..start].chars().count() as u16;
-        assert_eq!(buffer[(x, y)].bg, editor_bg);
-        // Modeless on by default: the badge is " NORMAL " in the Normal colors.
-        let mode = mode.unwrap_or(app.styles().status_a_bg);
-        assert_ne!(mode, editor_bg);
-        assert_eq!(buffer[(x, y)].fg, mode, "badge text takes the mode color");
-    }
-
-    #[test]
-    fn uniform_edge_rows_gives_top_and_bottom_rows_the_editor_background() {
-        let mut app = App::new(Buffer::from_text("one\ntwo\n"), None);
-        app.explorer.open = true;
-        let width = 100;
-        let height = 18;
-        let editor_bg = app.styles().editor_bg;
-        // Off: the status line's mode badge and the sidebar differ from the editor.
-        let (top_off, _) = row_colors(&app, width, height, 0);
-        let (bottom_off, _) = row_colors(&app, width, height, height - 1);
-        assert!(
-            distinct(&top_off) > 1 || distinct(&bottom_off) > 1,
-            "expected a mixed edge row with the setting off: top {} bottom {}",
-            distinct(&top_off),
-            distinct(&bottom_off)
-        );
-
-        app.editor_prefs.uniform_edge_rows = true;
-        let (top, top_fg) = row_colors(&app, width, height, 0);
-        let (bottom, bottom_fg) = row_colors(&app, width, height, height - 1);
-        assert!(top.iter().all(|c| *c == editor_bg), "{top:?}");
-        assert!(bottom.iter().all(|c| *c == editor_bg), "{bottom:?}");
-        // No text disappears into the background.
-        assert!(top_fg.iter().all(|c| *c != editor_bg), "{top_fg:?}");
-        assert!(bottom_fg.iter().all(|c| *c != editor_bg), "{bottom_fg:?}");
-    }
-
-    /// Draw and return, for the top row and the bottom row, whether every cell
-    /// has the editor background, and whether every cell's foreground differs
-    /// from it.
-    fn edges(app: &App, width: u16, height: u16) -> [(bool, bool); 2] {
-        let editor_bg = app.styles().editor_bg;
-        [0, height - 1].map(|y| {
-            let (bg, fg) = row_colors(app, width, height, y);
-            (
-                bg.iter().all(|c| *c == editor_bg),
-                fg.iter().all(|c| *c != editor_bg),
-            )
-        })
-    }
-
-    #[test]
-    fn uniform_edge_rows_covers_splits_command_bar_agent_and_modes() {
-        use crate::action::SemanticAction;
-        use crate::modal::EditMode;
-        let (width, height) = (110, 24);
-        let layouts = [
-            "plain",
-            "split",
-            "command bar",
-            "agent",
-            "explorer and agent",
-            "insert",
-            "visual",
-            "message",
-        ];
-        let setup = |app: &mut App, name: &str| {
-            use crate::action::CommandBarAction;
-            match name {
-                "split" => {
-                    app.handle(SemanticAction::OpenCommandBar);
-                    app.handle(SemanticAction::CommandBar(CommandBarAction::Insert(
-                        "split-right".into(),
-                    )));
-                    app.handle(SemanticAction::CommandBar(CommandBarAction::Submit));
+    fn the_margin_is_one_blank_editor_background_cell_on_every_side() {
+        for name in LAYOUTS {
+            for (width, height) in [(100, 30), (60, 16), (20, 8), (21, 9)] {
+                let mut app = app_for(name, true);
+                let editor_bg = app.styles().editor_bg;
+                let buffer = draw(&mut app, width, height);
+                for y in 0..height {
+                    for x in 0..width {
+                        if x != 0 && y != 0 && x != width - 1 && y != height - 1 {
+                            continue;
+                        }
+                        let cell = &buffer[(x, y)];
+                        assert_eq!(cell.symbol(), " ", "{name} {width}x{height} ({x}, {y})");
+                        assert_eq!(cell.bg, editor_bg, "{name} {width}x{height} ({x}, {y})");
+                    }
                 }
-                "command bar" => app.handle(SemanticAction::OpenCommandBar),
-                "agent" => app.agent.open = true,
-                "explorer and agent" => {
-                    app.explorer.open = true;
-                    app.agent.open = true;
-                }
-                "insert" => app.modal_state.mode = EditMode::Insert,
-                "visual" => app.modal_state.mode = EditMode::Visual { line: false },
-                "message" => app.message = Some("Saved".into()),
-                _ => {}
-            }
-        };
-        for name in layouts {
-            for explorer in [false, true] {
-                let mut app = App::new(Buffer::from_text("one\ntwo\nthree\n"), None);
-                setup(&mut app, name);
-                app.explorer.open |= explorer;
-                if name == "split" {
-                    let layout =
-                        super::frame_layout(&app, ratatui::layout::Rect::new(0, 0, width, height));
-                    assert!(!layout.dividers.is_empty(), "split layout has a divider");
-                }
-                let off = all_cells(&app, width, height);
-                app.editor_prefs.uniform_edge_rows = false;
-                assert_eq!(
-                    off,
-                    all_cells(&app, width, height),
-                    "{name}: off is unchanged"
-                );
-
-                app.editor_prefs.uniform_edge_rows = true;
-                let [(top, top_fg), (bottom, bottom_fg)] = edges(&app, width, height);
-                assert!(top, "{name} explorer={explorer}: top row not uniform");
-                assert!(bottom, "{name} explorer={explorer}: bottom row not uniform");
-                assert!(top_fg && bottom_fg, "{name}: text lost in the background");
             }
         }
     }
 
     #[test]
-    fn uniform_edge_rows_bakes_a_reversed_block_cursor_into_its_colors() {
-        use ratatui::{buffer::Buffer as CellBuffer, layout::Rect, style::Modifier};
-        let edge_bg = Color::Rgb(0x1a, 0x1b, 0x26);
-        let text = Color::Rgb(0xc0, 0xca, 0xf5);
-        let other = Color::Rgb(0x16, 0x16, 0x1e);
-        let mut buf = CellBuffer::empty(Rect::new(0, 0, 4, 3));
-        for y in 0..3 {
-            for x in 0..4 {
-                buf[(x, y)].set_bg(other);
-                buf[(x, y)].fg = text;
+    fn the_content_is_the_unmargined_screen_shifted_one_cell_in() {
+        for name in LAYOUTS {
+            let (width, height) = (100u16, 30u16);
+            let mut with = app_for(name, true);
+            let mut without = app_for(name, false);
+            let margined = draw(&mut with, width, height);
+            let inner = draw(&mut without, width - 2, height - 2);
+            for y in 0..height - 2 {
+                for x in 0..width - 2 {
+                    assert_eq!(margined[(x + 1, y + 1)], inner[(x, y)], "{name} ({x}, {y})");
+                }
             }
         }
-        // A reversed cursor cell on the top row and on the bottom row.
-        buf[(1, 0)].modifier.insert(Modifier::REVERSED);
-        buf[(2, 2)].modifier.insert(Modifier::REVERSED);
-        super::paint_uniform_edge_rows(&mut buf, edge_bg, text);
-        for y in [0, 2] {
-            for x in 0..4 {
-                assert_eq!(buf[(x, y)].bg, edge_bg);
-                assert_ne!(buf[(x, y)].fg, edge_bg);
-                assert!(!buf[(x, y)].modifier.contains(Modifier::REVERSED));
-            }
+    }
+
+    #[test]
+    fn off_draws_the_whole_screen_with_no_margin() {
+        for name in LAYOUTS {
+            let mut app = app_for(name, false);
+            let (width, height) = (100, 30);
+            let drawn = draw(&mut app, width, height);
+            // The same frame as the content drawn straight onto the full area.
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| super::render_content(frame, &app))
+                .unwrap();
+            assert_eq!(&drawn, terminal.backend().buffer(), "{name}");
+            // And the layout area is the whole screen.
+            assert_eq!(
+                app.content_area(),
+                ratatui::layout::Rect::new(0, 0, width, height)
+            );
         }
-        assert_eq!(
-            buf[(1, 0)].fg,
-            other,
-            "cursor keeps the old background as text"
-        );
-        assert_eq!(buf[(0, 1)].bg, other, "middle rows are untouched");
+    }
+
+    #[test]
+    fn a_terminal_too_small_for_the_margin_draws_none() {
+        for (width, height) in [(19, 30), (100, 7), (2, 2), (1, 1), (0, 0), (3, 3)] {
+            let mut with = app_for("plain", true);
+            let mut without = app_for("plain", false);
+            assert_eq!(
+                draw(&mut with, width, height),
+                draw(&mut without, width, height),
+                "{width}x{height}"
+            );
+            assert_eq!(
+                with.content_area(),
+                ratatui::layout::Rect::new(0, 0, width, height)
+            );
+        }
+    }
+
+    #[test]
+    fn the_margin_follows_the_current_editor_background() {
+        let mut app = app_for("explorer", true);
+        let first = draw(&mut app, 80, 24);
+        assert_eq!(first[(0, 0)].bg, app.styles().editor_bg);
+        app.appearance.styles.editor_bg = Color::Rgb(1, 2, 3);
+        let second = draw(&mut app, 80, 24);
+        for (x, y) in [
+            (0, 0),
+            (79, 0),
+            (0, 23),
+            (79, 23),
+            (40, 0),
+            (40, 23),
+            (0, 12),
+            (79, 12),
+        ] {
+            assert_eq!(second[(x, y)].bg, Color::Rgb(1, 2, 3), "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn toggling_the_setting_changes_the_layout_area_at_once() {
+        let mut app = app_for("plain", false);
+        app.set_screen_size(80, 24);
+        assert_eq!(app.content_area(), ratatui::layout::Rect::new(0, 0, 80, 24));
+        run(&mut app, "edge-margin");
+        assert!(app.editor_prefs.edge_margin);
+        app.set_screen_size(80, 24);
+        assert_eq!(app.content_area(), ratatui::layout::Rect::new(0, 0, 78, 22));
+        run(&mut app, "uniform-edge-rows");
+        assert!(!app.editor_prefs.edge_margin, "the old name still runs it");
+        app.set_screen_size(80, 24);
+        assert_eq!(app.content_area(), ratatui::layout::Rect::new(0, 0, 80, 24));
     }
 }
