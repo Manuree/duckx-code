@@ -114,6 +114,7 @@ fn allowed_in_preview(id: CommandId) -> bool {
             | CommandId::Rename
             | CommandId::DoubleEsc
             | CommandId::EdgeMargin
+            | CommandId::EdgeMarginSize
     )
 }
 

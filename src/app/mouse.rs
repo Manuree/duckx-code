@@ -46,20 +46,21 @@ impl App {
         handled
     }
 
-    /// With the edge margin on, the UI is drawn one cell in from every screen edge
-    /// but laid out from (0, 0), so an event moves that far toward the origin. A
-    /// press in the margin is not on the UI and is dropped. A drag, release, move,
-    /// or wheel there is held at the nearest cell of the UI, so a selection dragged
-    /// to the edge keeps following the pointer. `None` drops the event.
+    /// With the edge margin on, the UI is drawn `left` and `top` cells in from the
+    /// screen edges but laid out from (0, 0), so an event moves that far toward
+    /// the origin. A press in the margin is not on the UI and is dropped. A drag,
+    /// release, move, or wheel there is held at the nearest cell of the UI, so a
+    /// selection dragged to the edge keeps following the pointer. `None` drops
+    /// the event.
     fn offset_into_content(&mut self, mut event: MouseEvent) -> Option<MouseEvent> {
         self.sync_screen();
-        let margin = self.screen_margin;
-        if margin == 0 {
+        let margins = self.screen_margins;
+        if margins.is_none() {
             return Some(event);
         }
         let (column, row) = (
-            event.column.checked_sub(margin),
-            event.row.checked_sub(margin),
+            event.column.checked_sub(margins.left),
+            event.row.checked_sub(margins.top),
         );
         let inside = column.is_some_and(|column| column < self.screen_width)
             && row.is_some_and(|row| row < self.screen_height);
@@ -1001,7 +1002,15 @@ mod tests {
         let mut app = App::new(Buffer::from_text(text), None);
         app.editor_prefs.edge_margin = true;
         settle(&mut app);
-        assert_eq!(app.screen_margin, 1);
+        assert_eq!(
+            app.screen_margins,
+            crate::ui::EdgeMargins {
+                top: 1,
+                bottom: 1,
+                left: 1,
+                right: 1
+            }
+        );
         assert_eq!(app.content_area(), Rect::new(0, 0, W - 2, H - 2));
         app
     }
@@ -1130,22 +1139,112 @@ mod tests {
         let mut app = App::new(Buffer::from_text("hello\n"), None);
         app.editor_prefs.edge_margin = true;
         app.set_screen_size(19, 20);
-        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.screen_margins, crate::ui::EdgeMargins::default());
         assert_eq!(app.content_area(), Rect::new(0, 0, 19, 20));
         app.set_screen_size(40, 7);
-        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.screen_margins, crate::ui::EdgeMargins::default());
         assert_eq!(app.content_area(), Rect::new(0, 0, 40, 7));
         app.set_screen_size(40, 8);
-        assert_eq!(app.screen_margin, 1);
-        assert_eq!(app.content_area(), Rect::new(0, 0, 38, 6));
+        // 8 rows less 1 above and 1 below would leave 6: the vertical margins go.
+        assert_eq!(
+            app.screen_margins,
+            crate::ui::EdgeMargins {
+                top: 0,
+                bottom: 0,
+                left: 1,
+                right: 1
+            }
+        );
+        assert_eq!(app.content_area(), Rect::new(0, 0, 38, 8));
+        app.set_screen_size(40, 10);
+        assert_eq!(
+            app.screen_margins,
+            crate::ui::EdgeMargins {
+                top: 1,
+                bottom: 1,
+                left: 1,
+                right: 1
+            }
+        );
+        assert_eq!(app.content_area(), Rect::new(0, 0, 38, 8));
         app.set_screen_size(2, 2);
         assert_eq!(app.content_area(), Rect::new(0, 0, 2, 2));
         // Back above the minimum, the margin returns; off, it never applies.
         app.set_screen_size(80, 24);
-        assert_eq!(app.screen_margin, 1);
+        assert_eq!(
+            app.screen_margins,
+            crate::ui::EdgeMargins {
+                top: 1,
+                bottom: 1,
+                left: 1,
+                right: 1
+            }
+        );
         app.editor_prefs.edge_margin = false;
         app.set_screen_size(80, 24);
-        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.screen_margins, crate::ui::EdgeMargins::default());
         assert_eq!(app.content_area(), Rect::new(0, 0, 80, 24));
+    }
+
+    #[test]
+    fn with_asymmetric_margins_clicks_land_on_the_drawn_cell() {
+        let mut app = App::new(Buffer::from_text("hello world\nsecond line\n"), None);
+        app.editor_prefs.edge_margin = true;
+        app.editor_prefs.edge_margin_top = 3;
+        app.editor_prefs.edge_margin_bottom = 0;
+        app.editor_prefs.edge_margin_left = 4;
+        app.editor_prefs.edge_margin_right = 1;
+        with_tree(&mut app);
+        assert_eq!(
+            app.screen_margins,
+            crate::ui::EdgeMargins {
+                top: 3,
+                bottom: 0,
+                left: 4,
+                right: 1
+            }
+        );
+        // Explorer entries: click where the frame draws them.
+        let (x, y) = find_on_screen(&app, "f05.rs");
+        send(&mut app, down(), x, y, 0);
+        assert_eq!(app.focus(), Focus::Sidebar);
+        assert_eq!(app.explorer.selected_index(), Some(5));
+
+        // Text: click on the "c" of "second" where drawn.
+        let (x, y) = find_on_screen(&app, "second");
+        send(&mut app, down(), x + 2, y, 1_000);
+        send(&mut app, up(), x + 2, y, 1_000);
+        assert_eq!(app.focus(), Focus::Editor);
+        assert_eq!(cursor(&app), 12 + 2);
+
+        // Presses in the left (4 cells) and top (3 rows) margins do nothing; there is
+        // no bottom margin, so the last row is the UI.
+        let before = cursor(&app);
+        for (x, y) in [(0, 10), (3, 10), (10, 0), (10, 2)] {
+            assert!(!send(&mut app, down(), x, y, 5_000), "({x}, {y})");
+        }
+        assert_eq!(cursor(&app), before);
+    }
+
+    #[test]
+    fn with_asymmetric_margins_a_zero_side_starts_the_ui_at_the_edge() {
+        let mut app = App::new(Buffer::from_text("hello\n"), None);
+        app.editor_prefs.edge_margin = true;
+        app.editor_prefs.edge_margin_top = 0;
+        app.editor_prefs.edge_margin_left = 0;
+        app.editor_prefs.edge_margin_bottom = 2;
+        app.editor_prefs.edge_margin_right = 2;
+        settle(&mut app);
+        let (title, _, text) = pane(&app);
+        assert_eq!(
+            title.y, 0,
+            "no top margin: the title row is the screen's top row"
+        );
+        // A click on the text maps to the same layout cell.
+        send(&mut app, down(), text.x, text.y, 0);
+        assert_eq!(cursor(&app), 0);
+        // The bottom margin: a press there does nothing.
+        assert!(!send(&mut app, down(), 10, H - 1, 5_000));
+        assert!(!send(&mut app, down(), W - 1, 3, 6_000));
     }
 }

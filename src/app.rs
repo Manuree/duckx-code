@@ -681,10 +681,10 @@ pub struct App {
     /// Size of the area the UI is laid out in: the terminal less the edge margin.
     screen_width: u16,
     screen_height: u16,
-    /// Size of the terminal, and the cells the edge margin leaves on each side
-    /// (0 or 1). See `ui::edge_margin`.
+    /// Size of the terminal, and the cells the edge margin leaves on each side.
+    /// See `ui::edge_margins`.
     terminal_size: (u16, u16),
-    screen_margin: u16,
+    screen_margins: crate::ui::EdgeMargins,
     /// Background work queued by actions; drained and run by the main loop.
     jobs: Vec<Job>,
     pub should_quit: bool,
@@ -849,7 +849,7 @@ impl App {
             screen_width: 120,
             screen_height: 40,
             terminal_size: (120, 40),
-            screen_margin: 0,
+            screen_margins: crate::ui::EdgeMargins::default(),
             jobs: Vec::new(),
             should_quit: false,
             pane_select: None,
@@ -1076,14 +1076,15 @@ impl App {
     /// never leaves clicks mapped to the old layout.
     fn sync_screen(&mut self) {
         let (width, height) = self.terminal_size;
-        let area = crate::ui::content_area(self.editor_prefs.edge_margin, width, height);
-        self.screen_margin = crate::ui::edge_margin(self.editor_prefs.edge_margin, width, height);
+        let margins = crate::ui::edge_margins(&self.editor_prefs, width, height);
+        let area = crate::ui::content_area(margins, width, height);
+        self.screen_margins = margins;
         self.screen_width = area.width;
         self.screen_height = area.height;
     }
 
-    /// Where the UI is laid out, from (0, 0): the terminal less the edge margin.
-    /// The screen draws it `screen_margin` cells in.
+    /// Where the UI is laid out, from (0, 0): the terminal less the edge margins.
+    /// The screen draws it `screen_margins.left` and `.top` cells in.
     pub fn content_area(&self) -> ratatui::layout::Rect {
         ratatui::layout::Rect::new(0, 0, self.screen_width, self.screen_height)
     }
@@ -2706,6 +2707,49 @@ impl App {
         ));
     }
 
+    /// `edge-margin-size`: with no argument, show the edge margin's size on each
+    /// side; with `top bottom left right` (0 to 5 each), set them and save.
+    fn set_edge_margin_size(&mut self, arg: Option<&str>) -> Result<(), String> {
+        let prefs = &mut self.editor_prefs;
+        let text = arg.unwrap_or("").trim();
+        if !text.is_empty() {
+            let parts: Vec<&str> = text.split_whitespace().collect();
+            let usage = "Usage: edge-margin-size <top> <bottom> <left> <right>, each 0 to 5";
+            if parts.len() != 4 {
+                return Err(format!(
+                    "{usage} (got {} value{})",
+                    parts.len(),
+                    if parts.len() == 1 { "" } else { "s" }
+                ));
+            }
+            let mut sizes = [0u16; 4];
+            for (slot, part) in sizes.iter_mut().zip(&parts) {
+                *slot = part
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|cells| *cells <= crate::ui::EDGE_MARGIN_MAX)
+                    .ok_or_else(|| format!("Invalid edge margin size: {part} (0 to 5)"))?;
+            }
+            [
+                prefs.edge_margin_top,
+                prefs.edge_margin_bottom,
+                prefs.edge_margin_left,
+                prefs.edge_margin_right,
+            ] = sizes;
+            self.queue_settings_save();
+        }
+        let prefs = &self.editor_prefs;
+        self.message = Some(format!(
+            "Edge margin {} (top {} bottom {} left {} right {})",
+            if prefs.edge_margin { "on" } else { "off" },
+            prefs.edge_margin_top,
+            prefs.edge_margin_bottom,
+            prefs.edge_margin_left,
+            prefs.edge_margin_right
+        ));
+        Ok(())
+    }
+
     /// `edge-margin`: flip Edge margin (Settings → Appearance) and save it.
     fn toggle_edge_margin(&mut self) {
         self.editor_prefs.edge_margin = !self.editor_prefs.edge_margin;
@@ -3755,7 +3799,11 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::EdgeMargin => {
+            | SettingId::EdgeMargin
+            | SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
                 self.editor_prefs.set_choice(id, index);
                 self.apply_editor_prefs();
             }
@@ -3834,7 +3882,11 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::EdgeMargin => {
+            | SettingId::EdgeMargin
+            | SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
                 self.editor_prefs.restore_choice(id, origin);
                 self.apply_editor_prefs();
             }
@@ -3906,7 +3958,11 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::EdgeMargin => self.editor_prefs.choice_token(id),
+            | SettingId::EdgeMargin
+            | SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => self.editor_prefs.choice_token(id),
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
                 self.file_prefs.choice_token(id)
             }
@@ -3979,7 +4035,11 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::EdgeMargin => (
+            | SettingId::EdgeMargin
+            | SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => (
                 self.editor_prefs.choice_index(id),
                 self.editor_prefs.choice_token(id),
                 EditorPrefs::choice_names(id).len(),
@@ -4113,7 +4173,11 @@ impl App {
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
-            | SettingId::EdgeMargin => {
+            | SettingId::EdgeMargin
+            | SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
                 self.editor_prefs.reset(id);
             }
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
@@ -5366,6 +5430,7 @@ impl App {
             CommandId::BracketColors => self.toggle_bracket_pref(true),
             CommandId::DoubleEsc => self.toggle_double_esc(),
             CommandId::EdgeMargin => self.toggle_edge_margin(),
+            CommandId::EdgeMarginSize => self.set_edge_margin_size(arg)?,
             CommandId::Modeless => self.toggle_modeless(),
             CommandId::ModeHints => self.toggle_mode_hints(),
             CommandId::SaveClose => {
@@ -10731,6 +10796,7 @@ mod tests {
                 "narrower",
                 "hidden",
                 "edge-margin",
+                "edge-margin-size",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -10965,6 +11031,41 @@ mod tests {
         let saved = serde_json::to_string(&on).unwrap();
         assert!(saved.contains("\"edge_margin\":true"), "{saved}");
         assert!(!saved.contains("uniform_edge_rows"), "{saved}");
+        // The four side sizes: 1 each by default, also for older settings files.
+        let e = &older.editor;
+        assert_eq!(
+            [
+                e.edge_margin_top,
+                e.edge_margin_bottom,
+                e.edge_margin_left,
+                e.edge_margin_right
+            ],
+            [1, 1, 1, 1]
+        );
+        let sides: SettingsFile = serde_json::from_str(
+            r#"{"editor": {"edge_margin": true, "edge_margin_top": 0, "edge_margin_left": 3}}"#,
+        )
+        .unwrap();
+        assert_eq!(sides.editor.edge_margin_top, 0);
+        assert_eq!(sides.editor.edge_margin_bottom, 1);
+        assert_eq!(sides.editor.edge_margin_left, 3);
+        assert_eq!(sides.editor.edge_margin_right, 1);
+        // The four side rows follow Edge margin in Appearance, each 0 to 5.
+        let labels: Vec<&str> = appearance.items.iter().map(|item| item.label).collect();
+        let at = labels.iter().position(|l| *l == "Edge margin").unwrap();
+        assert_eq!(
+            &labels[at + 1..at + 5],
+            [
+                "Edge margin top",
+                "Edge margin bottom",
+                "Edge margin left",
+                "Edge margin right"
+            ]
+        );
+        assert_eq!(
+            crate::settings::EditorPrefs::choice_names(SettingId::EdgeMarginLeft),
+            ["0", "1", "2", "3", "4", "5"]
+        );
 
         let mut app = App::new(Buffer::from_text("x\n"), None);
         assert!(!app.editor_prefs.edge_margin);
