@@ -43,6 +43,14 @@ pub enum SettingId {
     /// the editor background, so a terminal that colors pane chrome from the edge
     /// rows (Rex) matches the app.
     EdgeMargin,
+    /// Cells of the edge margin above the UI.
+    EdgeMarginTop,
+    /// Cells of the edge margin below the UI.
+    EdgeMarginBottom,
+    /// Cells of the edge margin left of the UI.
+    EdgeMarginLeft,
+    /// Cells of the edge margin right of the UI.
+    EdgeMarginRight,
     /// Remove spaces at the end of a line on save.
     TrimTrailingSpace,
     /// Add a newline at the end of a file on save.
@@ -1528,6 +1536,10 @@ impl AiPrefs {
                 | SettingId::ColorTheme
                 | SettingId::SyntaxTheme
                 | SettingId::EdgeMargin
+                | SettingId::EdgeMarginTop
+                | SettingId::EdgeMarginBottom
+                | SettingId::EdgeMarginLeft
+                | SettingId::EdgeMarginRight
                 | SettingId::TrimTrailingSpace
                 | SettingId::FinalNewline
                 | SettingId::ShowHidden
@@ -1810,6 +1822,10 @@ fn tools_token(mode: ToolsMode) -> &'static str {
     }
 }
 
+fn one_cell() -> u16 {
+    1
+}
+
 fn four() -> u8 {
     4
 }
@@ -1863,6 +1879,16 @@ pub struct EditorPrefs {
     /// the name of the first version of this setting.
     #[serde(default, alias = "uniform_edge_rows")]
     pub edge_margin: bool,
+    /// Cells of the edge margin on each side while Edge margin is on, 0 to 5.
+    /// 0 is allowed, to see how many cells a terminal such as Rex reads.
+    #[serde(default = "one_cell")]
+    pub edge_margin_top: u16,
+    #[serde(default = "one_cell")]
+    pub edge_margin_bottom: u16,
+    #[serde(default = "one_cell")]
+    pub edge_margin_left: u16,
+    #[serde(default = "one_cell")]
+    pub edge_margin_right: u16,
 }
 
 impl Default for EditorPrefs {
@@ -1881,11 +1907,37 @@ impl Default for EditorPrefs {
             match_brackets: true,
             colorize_brackets: true,
             edge_margin: false,
+            edge_margin_top: 1,
+            edge_margin_bottom: 1,
+            edge_margin_left: 1,
+            edge_margin_right: 1,
         }
     }
 }
 
 impl EditorPrefs {
+    /// The sizes of one side of the edge margin, as Settings lists them.
+    const EDGE_MARGIN_SIDES: [u16; 6] = [0, 1, 2, 3, 4, 5];
+
+    /// The size of one side of the edge margin, for the four side rows.
+    fn edge_margin_side(&self, id: SettingId) -> &u16 {
+        match id {
+            SettingId::EdgeMarginTop => &self.edge_margin_top,
+            SettingId::EdgeMarginBottom => &self.edge_margin_bottom,
+            SettingId::EdgeMarginLeft => &self.edge_margin_left,
+            _ => &self.edge_margin_right,
+        }
+    }
+
+    fn edge_margin_side_mut(&mut self, id: SettingId) -> &mut u16 {
+        match id {
+            SettingId::EdgeMarginTop => &mut self.edge_margin_top,
+            SettingId::EdgeMarginBottom => &mut self.edge_margin_bottom,
+            SettingId::EdgeMarginLeft => &mut self.edge_margin_left,
+            _ => &mut self.edge_margin_right,
+        }
+    }
+
     const TAB_WIDTHS: [u8; 3] = [2, 4, 8];
 
     pub fn choice_names(id: SettingId) -> Vec<String> {
@@ -1903,6 +1955,13 @@ impl EditorPrefs {
             | SettingId::MatchBrackets
             | SettingId::ColorizeBrackets
             | SettingId::EdgeMargin => vec!["On".into(), "Off".into()],
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => Self::EDGE_MARGIN_SIDES
+                .iter()
+                .map(|cells| cells.to_string())
+                .collect(),
             SettingId::StartMode => vec!["Normal".into(), "Insert".into()],
             SettingId::KeyStyle => vec!["Vim".into(), "Mnemonic".into()],
             SettingId::LineEnding => vec!["Auto".into(), "LF".into(), "CRLF".into()],
@@ -1927,6 +1986,12 @@ impl EditorPrefs {
             SettingId::MatchBrackets => usize::from(!self.match_brackets),
             SettingId::ColorizeBrackets => usize::from(!self.colorize_brackets),
             SettingId::EdgeMargin => usize::from(!self.edge_margin),
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
+                usize::from(*self.edge_margin_side(id)).min(Self::EDGE_MARGIN_SIDES.len() - 1)
+            }
             SettingId::LineEnding => self.line_ending.index(),
             _ => 0,
         }
@@ -1946,6 +2011,10 @@ impl EditorPrefs {
             SettingId::MatchBrackets => on_off(self.match_brackets),
             SettingId::ColorizeBrackets => on_off(self.colorize_brackets),
             SettingId::EdgeMargin => on_off(self.edge_margin),
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => self.edge_margin_side(id).to_string(),
             SettingId::LineEnding => self.line_ending.as_str().to_string(),
             _ => String::new(),
         }
@@ -1976,6 +2045,14 @@ impl EditorPrefs {
             SettingId::MatchBrackets => self.match_brackets = index == 0,
             SettingId::ColorizeBrackets => self.colorize_brackets = index == 0,
             SettingId::EdgeMargin => self.edge_margin = index == 0,
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
+                if let Some(cells) = Self::EDGE_MARGIN_SIDES.get(index) {
+                    *self.edge_margin_side_mut(id) = *cells;
+                }
+            }
             SettingId::LineEnding => self.line_ending = LineEndingPref::from_index(index),
             _ => {}
         }
@@ -2009,6 +2086,16 @@ impl EditorPrefs {
             SettingId::MatchBrackets => self.match_brackets = token != "off",
             SettingId::ColorizeBrackets => self.colorize_brackets = token != "off",
             SettingId::EdgeMargin => self.edge_margin = token == "on",
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
+                if let Ok(cells) = token.parse::<u16>()
+                    && cells <= crate::ui::EDGE_MARGIN_MAX
+                {
+                    *self.edge_margin_side_mut(id) = cells;
+                }
+            }
             SettingId::LineEnding => {
                 self.line_ending = match token {
                     "lf" => LineEndingPref::Lf,
@@ -2037,6 +2124,12 @@ impl EditorPrefs {
             SettingId::MatchBrackets => self.match_brackets = defaults.match_brackets,
             SettingId::ColorizeBrackets => self.colorize_brackets = defaults.colorize_brackets,
             SettingId::EdgeMargin => self.edge_margin = defaults.edge_margin,
+            SettingId::EdgeMarginTop
+            | SettingId::EdgeMarginBottom
+            | SettingId::EdgeMarginLeft
+            | SettingId::EdgeMarginRight => {
+                *self.edge_margin_side_mut(id) = *defaults.edge_margin_side(id);
+            }
             SettingId::LineEnding => self.line_ending = defaults.line_ending,
             _ => {}
         }
@@ -2507,8 +2600,28 @@ pub fn sections() -> &'static [Section] {
                         },
                         Item {
                             label: "Edge margin",
-                            detail: "Leave a 1-cell margin of the editor background around the screen, for terminals like Rex that color pane chrome from the edge rows.",
+                            detail: "Leave a margin of the editor background around the screen, for terminals like Rex that color pane chrome from the edge rows.",
                             id: SettingId::EdgeMargin,
+                        },
+                        Item {
+                            label: "Edge margin top",
+                            detail: "Cells above the UI while Edge margin is on, 0 to 5. Rex reads the top row, so keep this at 1 or more for its pane chrome.",
+                            id: SettingId::EdgeMarginTop,
+                        },
+                        Item {
+                            label: "Edge margin bottom",
+                            detail: "Cells below the UI while Edge margin is on, 0 to 5. Rex reads the bottom row, so keep this at 1 or more for its pane chrome.",
+                            id: SettingId::EdgeMarginBottom,
+                        },
+                        Item {
+                            label: "Edge margin left",
+                            detail: "Cells left of the UI while Edge margin is on, 0 to 5.",
+                            id: SettingId::EdgeMarginLeft,
+                        },
+                        Item {
+                            label: "Edge margin right",
+                            detail: "Cells right of the UI while Edge margin is on, 0 to 5.",
+                            id: SettingId::EdgeMarginRight,
                         },
                     ],
                 ),

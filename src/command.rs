@@ -45,8 +45,10 @@ pub enum CommandId {
     BracketColors,
     /// Turn double `Esc` opening the Command Bar on or off (Settings → Editor).
     DoubleEsc,
-    /// Leave a 1-cell margin of the editor background around the screen (Settings → Appearance).
+    /// Leave a margin of the editor background around the screen (Settings → Appearance).
     EdgeMargin,
+    /// Set the edge margin's size on each side: `edge-margin-size <top> <bottom> <left> <right>`.
+    EdgeMarginSize,
     /// Restart the language server of the focused file, looking for it on `PATH` again.
     LspRestart,
     /// Show only the focused buffer, without the title or status bar.
@@ -374,9 +376,18 @@ pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         id: CommandId::EdgeMargin,
         name: "edge-margin",
-        description: "Leave a 1-cell margin of the editor background around the screen, or stop",
+        description: "Leave a margin of the editor background around the screen, or stop",
         shortcut: "",
         arg: None,
+        editor: true,
+        explorer: true,
+    },
+    CommandSpec {
+        id: CommandId::EdgeMarginSize,
+        name: "edge-margin-size",
+        description: "Set the edge margin's cells on each side, 0 to 5: top bottom left right",
+        shortcut: "",
+        arg: Some("[top bottom left right]"),
         editor: true,
         explorer: true,
     },
@@ -1309,6 +1320,7 @@ fn importance(id: CommandId) -> u16 {
         CommandId::BracketColors => 268,
         CommandId::DoubleEsc => 265,
         CommandId::EdgeMargin => 271,
+        CommandId::EdgeMarginSize => 273,
         CommandId::Modeless => 261,
         CommandId::ModeHints => 263,
         CommandId::Keys => 281,
@@ -1519,7 +1531,10 @@ pub fn is_line_number(text: &str) -> bool {
 /// Commands whose argument may be left out. `preview` alone opens the side picker
 /// instead of waiting for a typed side.
 pub fn optional_arg(id: CommandId) -> bool {
-    matches!(id, CommandId::Preview | CommandId::KeyStyle)
+    matches!(
+        id,
+        CommandId::Preview | CommandId::KeyStyle | CommandId::EdgeMarginSize
+    )
 }
 
 /// Which names a command argument can complete.
@@ -1913,6 +1928,7 @@ mod tests {
                 "select-all",
                 "edge-margin",
                 "deselect",
+                "edge-margin-size",
                 "select-bracket",
                 "select-inside",
                 "select-inside-quotes",
@@ -1969,6 +1985,7 @@ mod tests {
                 "narrower",
                 "hidden",
                 "edge-margin",
+                "edge-margin-size",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -2005,6 +2022,7 @@ mod tests {
                 "narrower",
                 "hidden",
                 "edge-margin",
+                "edge-margin-size",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -2055,7 +2073,7 @@ mod tests {
             names("cop", None),
             ["copy", "copy-name", "copy-path", "copy-relative-path"]
         );
-        assert_eq!(names("set", None), ["setting"]);
+        assert_eq!(names("set", None), ["setting", "edge-margin-size"]);
         assert_eq!(names("about", None), ["about"]);
         assert_eq!(names_in("about", None, CommandContext::Explorer), ["about"]);
         assert_eq!(names("config", None), ["setting"]);

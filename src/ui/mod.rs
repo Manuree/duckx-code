@@ -521,50 +521,92 @@ fn backend_error(err: impl std::fmt::Display) -> io::Error {
     io::Error::other(err.to_string())
 }
 
-/// The cells left empty on every side of the screen, 0 or 1.
+/// The cells left empty on each side of the screen.
 ///
-/// Settings → Appearance → Edge margin. With it on, the whole UI is laid out in
-/// the screen shrunk by one cell on every side, and the ring of cells left is
-/// filled with the editor background. A terminal such as Rex that colors its pane
-/// header and padding from the top and bottom rows then sees one color there.
-/// A screen under [`EDGE_MARGIN_MIN_WIDTH`] by [`EDGE_MARGIN_MIN_HEIGHT`] keeps
-/// no margin: the UI needs those cells.
-pub fn edge_margin(enabled: bool, width: u16, height: u16) -> u16 {
-    u16::from(enabled && width >= EDGE_MARGIN_MIN_WIDTH && height >= EDGE_MARGIN_MIN_HEIGHT)
+/// Settings → Appearance → Edge margin, with a size for each side (Edge margin
+/// top, bottom, left, right; `edge-margin-size`). With it on, the whole UI is laid
+/// out in the screen shrunk by those cells, and the ring of cells left is filled
+/// with the editor background. A terminal such as Rex that colors its pane header
+/// and padding from the top and bottom rows then sees one color there, as long
+/// as the top and bottom margins are at least 1 cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EdgeMargins {
+    pub top: u16,
+    pub bottom: u16,
+    pub left: u16,
+    pub right: u16,
 }
 
-/// Narrowest screen that keeps the edge margin.
+impl EdgeMargins {
+    pub fn is_none(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// The largest size of one side, as Settings and `edge-margin-size` allow.
+pub const EDGE_MARGIN_MAX: u16 = 5;
+/// Narrowest screen, and narrowest UI, that keeps the edge margin.
 pub const EDGE_MARGIN_MIN_WIDTH: u16 = 20;
-/// Shortest screen that keeps the edge margin.
+/// Shortest screen, and shortest UI, that keeps the edge margin.
 pub const EDGE_MARGIN_MIN_HEIGHT: u16 = 8;
 
-/// The part of a `width` by `height` screen the UI is laid out in.
-pub fn content_area(enabled: bool, width: u16, height: u16) -> Rect {
-    let margin = edge_margin(enabled, width, height);
+/// Shrink the larger of two opposite margins, one cell at a time, until the
+/// inner size is at least `min`. When they are equal, the second (bottom or
+/// right) gives way first.
+fn shrink_axis(first: &mut u16, second: &mut u16, size: u16, min: u16) {
+    while size.saturating_sub(*first + *second) < min && *first + *second > 0 {
+        if *second >= *first {
+            *second -= 1;
+        } else {
+            *first -= 1;
+        }
+    }
+}
+
+/// The margins in effect for a `width` by `height` screen. Off, or on a screen
+/// under 20 by 8, there is none. Otherwise each side's size, shrunk as needed so
+/// the UI keeps at least 20 by 8 cells.
+pub fn edge_margins(prefs: &crate::settings::EditorPrefs, width: u16, height: u16) -> EdgeMargins {
+    if !prefs.edge_margin || width < EDGE_MARGIN_MIN_WIDTH || height < EDGE_MARGIN_MIN_HEIGHT {
+        return EdgeMargins::default();
+    }
+    let mut m = EdgeMargins {
+        top: prefs.edge_margin_top.min(EDGE_MARGIN_MAX),
+        bottom: prefs.edge_margin_bottom.min(EDGE_MARGIN_MAX),
+        left: prefs.edge_margin_left.min(EDGE_MARGIN_MAX),
+        right: prefs.edge_margin_right.min(EDGE_MARGIN_MAX),
+    };
+    shrink_axis(&mut m.top, &mut m.bottom, height, EDGE_MARGIN_MIN_HEIGHT);
+    shrink_axis(&mut m.left, &mut m.right, width, EDGE_MARGIN_MIN_WIDTH);
+    m
+}
+
+/// The part of a `width` by `height` screen the UI is laid out in, from (0, 0).
+pub fn content_area(margins: EdgeMargins, width: u16, height: u16) -> Rect {
     Rect::new(
         0,
         0,
-        width.saturating_sub(2 * margin),
-        height.saturating_sub(2 * margin),
+        width.saturating_sub(margins.left + margins.right),
+        height.saturating_sub(margins.top + margins.bottom),
     )
 }
 
 pub fn render(frame: &mut Frame, app: &App) {
     let full = frame.area();
-    let margin = edge_margin(app.editor_prefs.edge_margin, full.width, full.height);
-    if margin == 0 {
+    let margins = edge_margins(&app.editor_prefs, full.width, full.height);
+    if margins.is_none() {
         render_content(frame, app);
         return;
     }
     // Everything below lays out from (0, 0) in the smaller area, so the UI draws
-    // into a buffer of that size, which is then copied one cell in. The margin
-    // is the editor background, blank.
+    // into a buffer of that size, which is then copied `left` and `top` cells in.
+    // The margin is the editor background, blank.
     let theme = *app.styles();
     frame.render_widget(
         Block::new().style(Style::new().fg(theme.editor_fg).bg(theme.editor_bg)),
         full,
     );
-    let inner = content_area(true, full.width, full.height);
+    let inner = content_area(margins, full.width, full.height);
     let mut offscreen =
         Terminal::new(TestBackend::new(inner.width, inner.height)).expect("an in-memory terminal");
     offscreen
@@ -574,7 +616,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     let target = frame.buffer_mut();
     for y in 0..inner.height {
         for x in 0..inner.width {
-            target[(full.x + margin + x, full.y + margin + y)] = source[(x, y)].clone();
+            target[(full.x + margins.left + x, full.y + margins.top + y)] = source[(x, y)].clone();
         }
     }
 }
@@ -4149,7 +4191,7 @@ mod edge_margin_tests {
     #[test]
     fn the_margin_is_one_blank_editor_background_cell_on_every_side() {
         for name in LAYOUTS {
-            for (width, height) in [(100, 30), (60, 16), (20, 8), (21, 9)] {
+            for (width, height) in [(100, 30), (60, 16), (22, 10), (23, 11)] {
                 let mut app = app_for(name, true);
                 let editor_bg = app.styles().editor_bg;
                 let buffer = draw(&mut app, width, height);
@@ -4254,5 +4296,201 @@ mod edge_margin_tests {
         assert!(!app.editor_prefs.edge_margin, "the old name still runs it");
         app.set_screen_size(80, 24);
         assert_eq!(app.content_area(), ratatui::layout::Rect::new(0, 0, 80, 24));
+    }
+}
+
+#[cfg(test)]
+mod edge_margin_sides_tests {
+    use ratatui::{Terminal, backend::TestBackend, buffer::Buffer as CellBuffer};
+
+    use crate::action::{CommandBarAction, SemanticAction};
+    use crate::app::App;
+    use crate::buffer::Buffer;
+    use crate::ui::EdgeMargins;
+
+    fn margins(top: u16, bottom: u16, left: u16, right: u16) -> EdgeMargins {
+        EdgeMargins {
+            top,
+            bottom,
+            left,
+            right,
+        }
+    }
+
+    fn app_with(on: bool, m: EdgeMargins, explorer: bool) -> App {
+        let mut app = App::new(Buffer::from_text("one\ntwo\nthree\n"), None);
+        app.editor_prefs.edge_margin = on;
+        app.editor_prefs.edge_margin_top = m.top;
+        app.editor_prefs.edge_margin_bottom = m.bottom;
+        app.editor_prefs.edge_margin_left = m.left;
+        app.editor_prefs.edge_margin_right = m.right;
+        app.explorer.open = explorer;
+        app
+    }
+
+    fn draw(app: &mut App, width: u16, height: u16) -> CellBuffer {
+        app.set_screen_size(width, height);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| super::render(frame, app)).unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    fn run(app: &mut App, command: &str) {
+        app.handle(SemanticAction::OpenCommandBar);
+        app.handle(SemanticAction::CommandBar(CommandBarAction::Insert(
+            command.into(),
+        )));
+        app.handle(SemanticAction::CommandBar(CommandBarAction::Submit));
+    }
+
+    #[test]
+    fn asymmetric_margins_fill_each_side_and_offset_the_content() {
+        for explorer in [false, true] {
+            for m in [
+                margins(2, 0, 3, 1),
+                margins(0, 3, 0, 2),
+                margins(5, 5, 5, 5),
+                margins(0, 0, 0, 0),
+            ] {
+                let (width, height) = (100u16, 30u16);
+                let mut app = app_with(true, m, explorer);
+                let editor_bg = app.styles().editor_bg;
+                let drawn = draw(&mut app, width, height);
+                let inner_w = width - m.left - m.right;
+                let inner_h = height - m.top - m.bottom;
+                assert_eq!(
+                    app.content_area(),
+                    ratatui::layout::Rect::new(0, 0, inner_w, inner_h),
+                    "{m:?}"
+                );
+                // The ring: every cell outside the inner rectangle is blank editor bg.
+                for y in 0..height {
+                    for x in 0..width {
+                        let inside = x >= m.left
+                            && x < m.left + inner_w
+                            && y >= m.top
+                            && y < m.top + inner_h;
+                        if inside {
+                            continue;
+                        }
+                        let cell = &drawn[(x, y)];
+                        assert_eq!(cell.symbol(), " ", "{m:?} ({x}, {y})");
+                        assert_eq!(cell.bg, editor_bg, "{m:?} ({x}, {y})");
+                    }
+                }
+                // The content is the un-margined screen of the inner size, placed at (left, top).
+                let mut plain = app_with(false, EdgeMargins::default(), explorer);
+                let inner = draw(&mut plain, inner_w, inner_h);
+                for y in 0..inner_h {
+                    for x in 0..inner_w {
+                        assert_eq!(
+                            drawn[(x + m.left, y + m.top)],
+                            inner[(x, y)],
+                            "{m:?} ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn off_ignores_the_side_sizes_and_draws_as_before() {
+        let mut off = app_with(false, margins(3, 3, 3, 3), true);
+        let mut plain = app_with(false, EdgeMargins::default(), true);
+        assert_eq!(draw(&mut off, 80, 24), draw(&mut plain, 80, 24));
+        assert_eq!(off.content_area(), ratatui::layout::Rect::new(0, 0, 80, 24));
+    }
+
+    #[test]
+    fn margins_shrink_the_larger_side_until_the_ui_keeps_20_by_8() {
+        let prefs = |m: EdgeMargins| app_with(true, m, false).editor_prefs;
+        // A screen under 20 by 8 keeps none.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(1, 1, 1, 1)), 19, 30),
+            EdgeMargins::default()
+        );
+        assert_eq!(
+            super::edge_margins(&prefs(margins(1, 1, 1, 1)), 30, 7),
+            EdgeMargins::default()
+        );
+        // Fits: unchanged.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(2, 3, 4, 5)), 100, 30),
+            margins(2, 3, 4, 5)
+        );
+        // 24 wide, 5 + 5 would leave 14: shrink the larger (right), then they tie and
+        // the right gives way, until 2 + 2 = 4 left, 24 - 4 = 20.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(0, 0, 5, 5)), 24, 30),
+            margins(0, 0, 2, 2)
+        );
+        // Unequal: only the larger side shrinks.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(0, 0, 1, 5)), 24, 30),
+            margins(0, 0, 1, 3)
+        );
+        // Vertical: 10 rows, 5 + 5 would leave 0: shrink to 1 + 1.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(5, 5, 0, 0)), 40, 10),
+            margins(1, 1, 0, 0)
+        );
+        // A side above 5 in the file is capped at 5.
+        assert_eq!(
+            super::edge_margins(&prefs(margins(9, 0, 0, 0)), 100, 30),
+            margins(5, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn edge_margin_size_command_sets_shows_and_rejects() {
+        let mut app = app_with(true, margins(1, 1, 1, 1), false);
+        run(&mut app, "edge-margin-size 2 0 3 1");
+        let p = &app.editor_prefs;
+        assert_eq!(
+            margins(
+                p.edge_margin_top,
+                p.edge_margin_bottom,
+                p.edge_margin_left,
+                p.edge_margin_right
+            ),
+            margins(2, 0, 3, 1)
+        );
+        assert_eq!(
+            app.message.as_deref(),
+            Some("Edge margin on (top 2 bottom 0 left 3 right 1)")
+        );
+        // No argument: shows the sizes, changes nothing.
+        run(&mut app, "edge-margin-size");
+        assert_eq!(
+            app.message.as_deref(),
+            Some("Edge margin on (top 2 bottom 0 left 3 right 1)")
+        );
+        for bad in [
+            "edge-margin-size 1 2 3",
+            "edge-margin-size 1 2 3 4 5",
+            "edge-margin-size 6 0 0 0",
+            "edge-margin-size a 0 0 0",
+            "edge-margin-size -1 0 0 0",
+        ] {
+            run(&mut app, bad);
+            let message = app.message.clone().unwrap_or_default();
+            assert!(
+                message.starts_with("Usage: edge-margin-size")
+                    || message.starts_with("Invalid edge margin size"),
+                "{bad}: {message}"
+            );
+            let p = &app.editor_prefs;
+            assert_eq!(
+                margins(
+                    p.edge_margin_top,
+                    p.edge_margin_bottom,
+                    p.edge_margin_left,
+                    p.edge_margin_right
+                ),
+                margins(2, 0, 3, 1),
+                "{bad} changes nothing"
+            );
+        }
     }
 }
