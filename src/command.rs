@@ -45,8 +45,8 @@ pub enum CommandId {
     BracketColors,
     /// Turn double `Esc` opening the Command Bar on or off (Settings → Editor).
     DoubleEsc,
-    /// Paint the top and bottom rows with the editor background (Settings → Appearance).
-    UniformEdgeRows,
+    /// Leave a 1-cell margin of the editor background around the screen (Settings → Appearance).
+    EdgeMargin,
     /// Restart the language server of the focused file, looking for it on `PATH` again.
     LspRestart,
     /// Show only the focused buffer, without the title or status bar.
@@ -372,9 +372,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         explorer: false,
     },
     CommandSpec {
-        id: CommandId::UniformEdgeRows,
-        name: "uniform-edge-rows",
-        description: "Paint the top and bottom rows with the editor background, or stop",
+        id: CommandId::EdgeMargin,
+        name: "edge-margin",
+        description: "Leave a 1-cell margin of the editor background around the screen, or stop",
         shortcut: "",
         arg: None,
         editor: true,
@@ -1308,7 +1308,7 @@ fn importance(id: CommandId) -> u16 {
         CommandId::BracketMatch => 267,
         CommandId::BracketColors => 268,
         CommandId::DoubleEsc => 265,
-        CommandId::UniformEdgeRows => 271,
+        CommandId::EdgeMargin => 271,
         CommandId::Modeless => 261,
         CommandId::ModeHints => 263,
         CommandId::Keys => 281,
@@ -1401,6 +1401,7 @@ pub fn aliases(id: CommandId) -> &'static [&'static str] {
         CommandId::CloseOrQuit => &["q"],
         CommandId::CloseView => &["clean-view"],
         CommandId::AgentNew => &["agent-new"],
+        CommandId::EdgeMargin => &["uniform-edge-rows"],
         CommandId::SelectInsideQuotes => &["\"\"", "''"],
         CommandId::SelectInsideParens => &["()"],
         CommandId::SelectInsideBraces => &["{}"],
@@ -1910,7 +1911,7 @@ mod tests {
                 "bracket-colors",
                 "lsp-restart",
                 "select-all",
-                "uniform-edge-rows",
+                "edge-margin",
                 "deselect",
                 "select-bracket",
                 "select-inside",
@@ -1967,7 +1968,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
-                "uniform-edge-rows",
+                "edge-margin",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -2003,7 +2004,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
-                "uniform-edge-rows",
+                "edge-margin",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -2024,7 +2025,7 @@ mod tests {
             names("u", None),
             [
                 "undo",
-                "uniform-edge-rows",
+                "edge-margin",
                 "redo",
                 "goto-definition",
                 "goto-references",
@@ -2040,7 +2041,7 @@ mod tests {
             [
                 "redo",
                 "undo",
-                "uniform-edge-rows",
+                "edge-margin",
                 "goto-definition",
                 "goto-references",
                 "hover",

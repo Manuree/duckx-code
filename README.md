@@ -130,7 +130,7 @@ duckx-code captures the mouse by default. To use the terminal's own selection in
 
 Settings and the last session are stored in `%APPDATA%\Duckx\duckx-code` on Windows, and in `$XDG_CONFIG_HOME/duckx-code` or `~/.config/duckx-code` elsewhere. The `setting` command opens the Settings page, where you can change the theme, the assistant provider and model, language servers, and keybindings.
 
-**Uniform edge rows** (Settings → Appearance, or the `uniform-edge-rows` command; off by default) paints the top and bottom rows of the screen with the editor background. Some terminals, such as Rex, color the pane header and the padding around a pane from the background of those two rows; with this on, that chrome matches the app.
+**Edge margin** (Settings → Appearance, or the `edge-margin` command; off by default) lays the whole screen out one cell in from every edge and fills that 1-cell margin with the editor background. Some terminals, such as Rex, color the pane header and the padding around a pane from the top and bottom rows of the screen; with the margin on, those rows are one color and that chrome matches the app. A very small terminal (under 20 columns or 8 rows) keeps no margin. It was first called `uniform_edge_rows` / `uniform-edge-rows`; both names still work.
 
 ## Documentation
 

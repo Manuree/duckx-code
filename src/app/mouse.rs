@@ -37,10 +37,39 @@ impl App {
 
     /// [`handle_mouse`](Self::handle_mouse) with the time of the event, for double-clicks.
     pub fn handle_mouse_at(&mut self, event: MouseEvent, now: Instant) -> bool {
+        let Some(event) = self.offset_into_content(event) else {
+            return false;
+        };
         let handled = self.handle_mouse_event(event, now);
         // Modeless off: a drag that selects is Visual, a click is Normal again.
         self.modal_after_mouse(event);
         handled
+    }
+
+    /// With the edge margin on, the UI is drawn one cell in from every screen edge
+    /// but laid out from (0, 0), so an event moves that far toward the origin. A
+    /// press in the margin is not on the UI and is dropped. A drag, release, move,
+    /// or wheel there is held at the nearest cell of the UI, so a selection dragged
+    /// to the edge keeps following the pointer. `None` drops the event.
+    fn offset_into_content(&mut self, mut event: MouseEvent) -> Option<MouseEvent> {
+        self.sync_screen();
+        let margin = self.screen_margin;
+        if margin == 0 {
+            return Some(event);
+        }
+        let (column, row) = (
+            event.column.checked_sub(margin),
+            event.row.checked_sub(margin),
+        );
+        let inside = column.is_some_and(|column| column < self.screen_width)
+            && row.is_some_and(|row| row < self.screen_height);
+        if !inside && matches!(event.kind, MouseEventKind::Down(_)) {
+            self.idle_esc = None;
+            return None;
+        }
+        event.column = column.unwrap_or(0).min(self.screen_width.saturating_sub(1));
+        event.row = row.unwrap_or(0).min(self.screen_height.saturating_sub(1));
+        Some(event)
     }
 
     fn handle_mouse_event(&mut self, event: MouseEvent, now: Instant) -> bool {
@@ -965,5 +994,158 @@ mod tests {
         assert_eq!(app.focus(), Focus::Settings);
         assert!(!send(&mut app, down(), 5, 5, 0));
         assert_eq!(app.focus(), Focus::Settings);
+    }
+
+    /// An app with the edge margin on, laid out the way the main loop does.
+    fn margin_app(text: &str) -> App {
+        let mut app = App::new(Buffer::from_text(text), None);
+        app.editor_prefs.edge_margin = true;
+        settle(&mut app);
+        assert_eq!(app.screen_margin, 1);
+        assert_eq!(app.content_area(), Rect::new(0, 0, W - 2, H - 2));
+        app
+    }
+
+    /// The screen cell of layout cell (x, y): one in from the corner.
+    fn on_screen(x: u16, y: u16) -> (u16, u16) {
+        (x + 1, y + 1)
+    }
+
+    /// Draws the whole screen and finds `needle` in a row, as screen coordinates.
+    fn find_on_screen(app: &App, needle: &str) -> (u16, u16) {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut terminal = Terminal::new(TestBackend::new(W, H)).unwrap();
+        terminal
+            .draw(|frame| crate::ui::render(frame, app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..H {
+            let row: String = (0..W)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect();
+            if let Some(at) = row.find(needle) {
+                return (row[..at].chars().count() as u16, y);
+            }
+        }
+        panic!("{needle:?} is not on the screen");
+    }
+
+    #[test]
+    fn with_the_edge_margin_a_click_on_the_drawn_text_lands_on_that_cell() {
+        let mut app = margin_app("hello world\nsecond line\n");
+        // Where the frame really draws "second": the click must land on its "c".
+        let (x, y) = find_on_screen(&app, "second");
+        send(&mut app, down(), x + 2, y, 0);
+        send(&mut app, up(), x + 2, y, 0);
+        assert_eq!(cursor(&app), 12 + 2);
+        // The same cell without the offset would be one column and row off.
+        let (_, _, text) = pane(&app);
+        let (sx, sy) = on_screen(text.x, text.y + 1);
+        assert_eq!((sx, sy), (x, y));
+    }
+
+    #[test]
+    fn with_the_edge_margin_a_click_on_an_explorer_entry_selects_that_entry() {
+        let mut app = margin_app("text\n");
+        with_tree(&mut app);
+        let (x, y) = find_on_screen(&app, "f03.rs");
+        assert_eq!(app.focus(), Focus::Editor);
+        send(&mut app, down(), x + 1, y, 0);
+        assert_eq!(app.focus(), Focus::Sidebar);
+        assert_eq!(app.explorer.selected_index(), Some(3));
+        let (x, y) = find_on_screen(&app, "f07.rs");
+        send(&mut app, down(), x, y, 1_000);
+        assert_eq!(app.explorer.selected_index(), Some(7));
+    }
+
+    #[test]
+    fn with_the_edge_margin_the_wheel_over_the_sidebar_scrolls_it() {
+        let mut app = margin_app("text\n");
+        with_tree(&mut app);
+        let (x, y) = find_on_screen(&app, "f01.rs");
+        send(&mut app, MouseEventKind::ScrollDown, x, y, 0);
+        assert_eq!(app.explorer.scroll, 3);
+    }
+
+    #[test]
+    fn with_the_edge_margin_a_click_on_a_tab_switches_to_it() {
+        let mut app = margin_app("first\n");
+        let pane_id = app.active;
+        app.push_tab(pane_id);
+        settle(&mut app);
+        assert_eq!(app.active_editor().active, 1);
+        let (title, _, _) = pane(&app);
+        let (x, y) = on_screen(title.x + 3, title.y);
+        send(&mut app, down(), x, y, 0);
+        assert_eq!(app.active_editor().active, 0);
+        let (x, y) = on_screen(title.x + 13, title.y);
+        send(&mut app, down(), x, y, 1_000);
+        assert_eq!(app.active_editor().active, 1);
+    }
+
+    #[test]
+    fn with_the_edge_margin_a_click_in_the_margin_does_nothing() {
+        let mut app = margin_app("hello\n");
+        with_tree(&mut app);
+        click_text_on_screen(&mut app);
+        let cursor_before = cursor(&app);
+        let focus_before = app.focus();
+        for (x, y) in [
+            (0, 0),
+            (W - 1, 0),
+            (0, H - 1),
+            (W - 1, H - 1),
+            (10, 0),
+            (10, H - 1),
+            (0, 8),
+            (W - 1, 8),
+        ] {
+            assert!(!send(&mut app, down(), x, y, 5_000), "({x}, {y})");
+        }
+        assert_eq!(cursor(&app), cursor_before);
+        assert_eq!(app.focus(), focus_before);
+    }
+
+    fn click_text_on_screen(app: &mut App) {
+        let (_, _, text) = pane(app);
+        let (x, y) = on_screen(text.x + 2, text.y);
+        send(app, down(), x, y, 0);
+        send(app, up(), x, y, 0);
+    }
+
+    #[test]
+    fn with_the_edge_margin_a_drag_past_the_edge_keeps_following_the_pointer() {
+        let mut app = margin_app("hello world\nsecond line\n");
+        let (_, _, text) = pane(&app);
+        let (x, y) = on_screen(text.x, text.y);
+        send(&mut app, down(), x, y, 0);
+        // Out in the margin below the last row: held at the nearest cell, no panic.
+        send(&mut app, drag(), x + 3, H - 1, 1);
+        send(&mut app, up(), x + 3, H - 1, 2);
+        assert_eq!(app.buffer().selection().anchor, 0);
+    }
+
+    #[test]
+    fn a_tiny_terminal_keeps_no_margin_and_clicks_are_not_offset() {
+        let mut app = App::new(Buffer::from_text("hello\n"), None);
+        app.editor_prefs.edge_margin = true;
+        app.set_screen_size(19, 20);
+        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.content_area(), Rect::new(0, 0, 19, 20));
+        app.set_screen_size(40, 7);
+        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.content_area(), Rect::new(0, 0, 40, 7));
+        app.set_screen_size(40, 8);
+        assert_eq!(app.screen_margin, 1);
+        assert_eq!(app.content_area(), Rect::new(0, 0, 38, 6));
+        app.set_screen_size(2, 2);
+        assert_eq!(app.content_area(), Rect::new(0, 0, 2, 2));
+        // Back above the minimum, the margin returns; off, it never applies.
+        app.set_screen_size(80, 24);
+        assert_eq!(app.screen_margin, 1);
+        app.editor_prefs.edge_margin = false;
+        app.set_screen_size(80, 24);
+        assert_eq!(app.screen_margin, 0);
+        assert_eq!(app.content_area(), Rect::new(0, 0, 80, 24));
     }
 }

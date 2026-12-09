@@ -35,7 +35,7 @@ use duckx_code::{
     session, ui,
 };
 use futures::StreamExt;
-use ratatui::{Terminal, backend::CrosstermBackend, layout::Rect};
+use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
 
 type Tui = Terminal<CrosstermBackend<Stdout>>;
@@ -377,8 +377,7 @@ async fn drive(
         if needs_draw {
             let size = terminal.size()?;
             app.set_screen_size(size.width, size.height);
-            let area = Rect::new(0, 0, size.width, size.height);
-            let layout = ui::frame_layout(app, area);
+            let layout = ui::frame_layout(app, app.content_area());
             app.resize_panes(&layout.pane_sizes());
             let tree_height = ui::sidebar_tree_height(layout.sidebar);
             app.explorer.height = tree_height;
