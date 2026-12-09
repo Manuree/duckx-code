@@ -2680,6 +2680,20 @@ impl App {
         ));
     }
 
+    /// `uniform-edge-rows`: flip Uniform edge rows (Settings → Appearance) and save it.
+    fn toggle_uniform_edge_rows(&mut self) {
+        self.editor_prefs.uniform_edge_rows = !self.editor_prefs.uniform_edge_rows;
+        self.queue_settings_save();
+        self.message = Some(format!(
+            "Uniform edge rows {}",
+            if self.editor_prefs.uniform_edge_rows {
+                "on"
+            } else {
+                "off"
+            }
+        ));
+    }
+
     /// `bracket-match` / `bracket-colors`: flip the Editor setting and save it.
     fn toggle_bracket_pref(&mut self, colors: bool) {
         let (on, what) = if colors {
@@ -3714,7 +3728,8 @@ impl App {
             | SettingId::StartMode
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => {
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => {
                 self.editor_prefs.set_choice(id, index);
                 self.apply_editor_prefs();
             }
@@ -3792,7 +3807,8 @@ impl App {
             | SettingId::StartMode
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => {
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => {
                 self.editor_prefs.restore_choice(id, origin);
                 self.apply_editor_prefs();
             }
@@ -3863,7 +3879,8 @@ impl App {
             | SettingId::StartMode
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => self.editor_prefs.choice_token(id),
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => self.editor_prefs.choice_token(id),
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
                 self.file_prefs.choice_token(id)
             }
@@ -3935,7 +3952,8 @@ impl App {
             | SettingId::StartMode
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => (
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => (
                 self.editor_prefs.choice_index(id),
                 self.editor_prefs.choice_token(id),
                 EditorPrefs::choice_names(id).len(),
@@ -4068,7 +4086,8 @@ impl App {
             | SettingId::StartMode
             | SettingId::KeyStyle
             | SettingId::MatchBrackets
-            | SettingId::ColorizeBrackets => {
+            | SettingId::ColorizeBrackets
+            | SettingId::UniformEdgeRows => {
                 self.editor_prefs.reset(id);
             }
             SettingId::TrimTrailingSpace | SettingId::FinalNewline | SettingId::ShowHidden => {
@@ -5320,6 +5339,7 @@ impl App {
             CommandId::BracketMatch => self.toggle_bracket_pref(false),
             CommandId::BracketColors => self.toggle_bracket_pref(true),
             CommandId::DoubleEsc => self.toggle_double_esc(),
+            CommandId::UniformEdgeRows => self.toggle_uniform_edge_rows(),
             CommandId::Modeless => self.toggle_modeless(),
             CommandId::ModeHints => self.toggle_mode_hints(),
             CommandId::SaveClose => {
@@ -10684,6 +10704,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
+                "uniform-edge-rows",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -10891,6 +10912,32 @@ mod tests {
             [".claude/settings.json", "Cargo.toml", "crates/core/lib.rs"],
             "no .git files"
         );
+    }
+
+    #[test]
+    fn uniform_edge_rows_is_an_appearance_row_off_by_default_and_saved() {
+        use crate::settings::{SettingId, SettingsFile};
+        let appearance = crate::settings::sections()
+            .iter()
+            .find(|section| section.name == "Appearance")
+            .expect("Appearance section");
+        assert!(appearance.items.iter().any(|item| {
+            item.label == "Uniform edge rows" && item.id == SettingId::UniformEdgeRows
+        }));
+        let older: SettingsFile = serde_json::from_str(r#"{"editor": {"mouse": false}}"#).unwrap();
+        assert!(!older.editor.uniform_edge_rows);
+        let on: SettingsFile =
+            serde_json::from_str(r#"{"editor": {"uniform_edge_rows": true}}"#).unwrap();
+        assert!(on.editor.uniform_edge_rows);
+
+        let mut app = App::new(Buffer::from_text("x\n"), None);
+        assert!(!app.editor_prefs.uniform_edge_rows);
+        app.run_command(crate::command::CommandId::UniformEdgeRows, None)
+            .unwrap();
+        assert!(app.editor_prefs.uniform_edge_rows);
+        app.run_command(crate::command::CommandId::UniformEdgeRows, None)
+            .unwrap();
+        assert!(!app.editor_prefs.uniform_edge_rows);
     }
 
     #[test]

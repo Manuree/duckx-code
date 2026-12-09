@@ -45,6 +45,8 @@ pub enum CommandId {
     BracketColors,
     /// Turn double `Esc` opening the Command Bar on or off (Settings → Editor).
     DoubleEsc,
+    /// Paint the top and bottom rows with the editor background (Settings → Appearance).
+    UniformEdgeRows,
     /// Restart the language server of the focused file, looking for it on `PATH` again.
     LspRestart,
     /// Show only the focused buffer, without the title or status bar.
@@ -368,6 +370,15 @@ pub const COMMANDS: &[CommandSpec] = &[
         arg: None,
         editor: true,
         explorer: false,
+    },
+    CommandSpec {
+        id: CommandId::UniformEdgeRows,
+        name: "uniform-edge-rows",
+        description: "Paint the top and bottom rows with the editor background, or stop",
+        shortcut: "",
+        arg: None,
+        editor: true,
+        explorer: true,
     },
     CommandSpec {
         id: CommandId::Modeless,
@@ -1297,6 +1308,7 @@ fn importance(id: CommandId) -> u16 {
         CommandId::BracketMatch => 267,
         CommandId::BracketColors => 268,
         CommandId::DoubleEsc => 265,
+        CommandId::UniformEdgeRows => 271,
         CommandId::Modeless => 261,
         CommandId::ModeHints => 263,
         CommandId::Keys => 281,
@@ -1898,6 +1910,7 @@ mod tests {
                 "bracket-colors",
                 "lsp-restart",
                 "select-all",
+                "uniform-edge-rows",
                 "deselect",
                 "select-bracket",
                 "select-inside",
@@ -1954,6 +1967,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
+                "uniform-edge-rows",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -1989,6 +2003,7 @@ mod tests {
                 "wider",
                 "narrower",
                 "hidden",
+                "uniform-edge-rows",
                 "pane",
                 "setting",
                 "agent-taller",
@@ -2009,6 +2024,7 @@ mod tests {
             names("u", None),
             [
                 "undo",
+                "uniform-edge-rows",
                 "redo",
                 "goto-definition",
                 "goto-references",
@@ -2024,6 +2040,7 @@ mod tests {
             [
                 "redo",
                 "undo",
+                "uniform-edge-rows",
                 "goto-definition",
                 "goto-references",
                 "hover",

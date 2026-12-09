@@ -130,6 +130,8 @@ duckx-code captures the mouse by default. To use the terminal's own selection in
 
 Settings and the last session are stored in `%APPDATA%\Duckx\duckx-code` on Windows, and in `$XDG_CONFIG_HOME/duckx-code` or `~/.config/duckx-code` elsewhere. The `setting` command opens the Settings page, where you can change the theme, the assistant provider and model, language servers, and keybindings.
 
+**Uniform edge rows** (Settings → Appearance, or the `uniform-edge-rows` command; off by default) paints the top and bottom rows of the screen with the editor background. Some terminals, such as Rex, color the pane header and the padding around a pane from the background of those two rows; with this on, that chrome matches the app.
+
 ## Documentation
 
 * [DOCUMENTS.md](DOCUMENTS.md): keybindings and Command Bar commands.
